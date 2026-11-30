@@ -105,7 +105,8 @@ export default function Matching() {
 
       {/* Ledger-style payment rows */}
       <div className="surface-card rounded-xl overflow-hidden">
-        <div className="flex items-center gap-3 px-4 py-2 text-[10px] font-bold uppercase tracking-wider text-soft border-b border-stone-200 dark:border-white/5">
+        {/* Desktop header */}
+        <div className="hidden items-center gap-3 px-4 py-2 text-[10px] font-bold uppercase tracking-wider text-soft border-b border-stone-200 dark:border-white/5 sm:flex">
           <span className="flex-1">Payer / Ref</span>
           <span className="w-28 text-right">Amount</span>
           <span className="w-28 text-right">Status</span>
@@ -122,8 +123,14 @@ export default function Matching() {
                     <p className="truncate text-sm font-semibold text-ink">{p.payer}</p>
                     <p className="tabular-nums text-xs text-soft">{p.ref} &middot; {p.time}</p>
                   </div>
-                  <span className="tabular-nums w-28 text-right text-sm font-bold text-ink">{inr(p.amount)}</span>
-                  <span className="w-28 text-right">
+                  {/* Mobile: amount + status stacked on right */}
+                  <div className="flex shrink-0 flex-col items-end gap-1 sm:hidden">
+                    <span className="tabular-nums text-sm font-bold text-ink">{inr(p.amount)}</span>
+                    <span className={`inline-block whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${badge.cls}`}>{badge.text}</span>
+                  </div>
+                  {/* Desktop: separate columns */}
+                  <span className="tabular-nums hidden w-28 text-right text-sm font-bold text-ink sm:block">{inr(p.amount)}</span>
+                  <span className="hidden w-28 justify-end sm:flex">
                     <span className={`inline-block whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${badge.cls}`}>{badge.text}</span>
                   </span>
                 </div>

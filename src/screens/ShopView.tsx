@@ -8,6 +8,7 @@ import { fmtDate, inr, TODAY, daysOverdue } from '../lib/format';
 import { labels, LANGS, reminderText } from '../lib/i18n';
 import { shopSummary, useStore } from '../lib/store';
 import { generateAIReminder, parseVoicePromiseWithAI } from '../lib/ai';
+import type { Lang } from '../types';
 
 export default function ShopView() {
   const { state, dispatch } = useStore();
@@ -76,7 +77,7 @@ export default function ShopView() {
 
   return (
     <div className="space-y-4">
-      {/* Shop & Language bar */}
+      {/* Shop selector + Language dropdown */}
       <div className="flex flex-wrap items-center gap-2">
         <select
           value={cur.shop.name}
@@ -86,22 +87,14 @@ export default function ShopView() {
         >
           {sums.map((x) => <option key={x.shop.name}>{x.shop.name}</option>)}
         </select>
-        <div className="ml-auto flex items-center gap-1.5">
-          {LANGS.map((l) => (
-            <button
-              key={l.id}
-              onClick={() => { dispatch({ t: 'lang', lang: l.id }); setAiMessage(null); }}
-              title={l.label}
-              className={`focus-ring rounded-lg px-3 py-1.5 text-sm font-semibold transition-colors ${
-                state.lang === l.id
-                  ? 'bg-emerald2-500 text-white dark:text-obsidian-900'
-                  : 'border border-stone-300 dark:border-white/10 bg-white dark:bg-white/5 text-soft hover:text-ink dark:hover:text-white'
-              }`}
-            >
-              {l.short}
-            </button>
-          ))}
-        </div>
+        <select
+          value={state.lang}
+          onChange={(e) => { dispatch({ t: 'lang', lang: e.target.value as Lang }); setAiMessage(null); }}
+          aria-label="Language"
+          className="focus-ring ml-auto rounded-lg border border-stone-300 dark:border-white/15 bg-white dark:bg-obsidian-700 px-3 py-2 text-sm font-semibold text-ink dark:text-white cursor-pointer"
+        >
+          {LANGS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
+        </select>
       </div>
 
       {/* AI Tone toolbar */}
