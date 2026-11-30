@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Canvas } from '@react-three/fiber';
-import { Html, OrbitControls, Text } from '@react-three/frei';
+import { Html, OrbitControls, Text } from '@react-three/drei';
 import { inr, lakh } from '../lib/format';
 import { useTheme } from '../lib/theme';
 

@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Button, Card, Chip, Sheet, TiltCard, useToast } from '../components/ui';
+import { Button, Chip, Sheet, useToast } from '../components/ui';
 import { balance } from '../lib/matching';
 import { daysOverdue, fmtDate, inr } from '../lib/format';
 import { ranked, useStore } from '../lib/store';
@@ -48,83 +48,111 @@ export default function Accountant() {
   return (
     <div className="space-y-5">
       <div className="grid gap-4 lg:grid-cols-3">
+        {/* Call-first ledger */}
         <div className="lg:col-span-2">
           <div className="mb-3 flex items-end justify-between">
-            <div><h2 className="font-display text-xl font-bold">Call first</h2><p className="text-sm text-slate-400">Today&apos;s list, most urgent first</p></div>
+            <div>
+              <h2 className="font-display text-lg font-bold text-ink">Call first</h2>
+              <p className="text-sm text-soft">Today&apos;s list, most urgent first</p>
+            </div>
           </div>
-          <ul className="space-y-3">
-            {list.map((x, k) => (
-              <motion.li key={x.shop.name} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: k * 0.04 }}>
-                <TiltCard onClick={() => { setOpen(x.shop.name); setCash(''); }} className="p-4">
-                  <div className="flex items-center gap-3">
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-b from-amber-300 to-amber-500 font-bold text-obsidian-900 shadow-[0_0_16px_rgba(245,158,11,0.4)]">{k + 1}</span>
-                    <span className="flex-1">
-                      <span className="block font-semibold text-white">{x.shop.name}</span>
-                      <span className="block text-sm text-slate-400">{inr(x.outstanding)} &middot; {x.days} days</span>
-                    </span>
-                    <Chip text={x.shop.status} />
-                  </div>
-                </TiltCard>
-              </motion.li>
-            ))}
-            {list.length === 0 && <Card><p className="text-sm text-slate-400">No open bills.</p></Card>}
-          </ul>
+
+          <div className="surface-card rounded-xl overflow-hidden">
+            <div className="flex items-center gap-3 px-4 py-2 text-[10px] font-bold uppercase tracking-wider text-soft border-b border-stone-200 dark:border-white/5">
+              <span className="w-6">#</span>
+              <span className="flex-1">Shop</span>
+              <span className="w-32 text-right">Outstanding</span>
+              <span className="w-16 text-right">Days</span>
+              <span className="w-32 text-right">Status</span>
+            </div>
+            {list.length === 0 ? (
+              <p className="px-4 py-6 text-sm text-soft">No open bills.</p>
+            ) : (
+              list.map((x, k) => (
+                <motion.div
+                  key={x.shop.name}
+                  initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: k * 0.03 }}
+                  onClick={() => { setOpen(x.shop.name); setCash(''); }}
+                  className="ledger-row group cursor-pointer gap-3 px-4 py-3 transition-colors hover:bg-stone-100/70 dark:hover:bg-white/3"
+                >
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-stone-200 dark:bg-white/10 text-xs font-bold text-stone-ink dark:text-white">{k + 1}</span>
+                  <span className="flex-1 min-w-0">
+                    <span className="block truncate text-sm font-semibold text-ink">{x.shop.name}</span>
+                    <span className="tabular-nums block text-xs text-soft">{inr(x.outstanding)} &middot; {x.days}d overdue</span>
+                  </span>
+                  <span className="tabular-nums hidden w-32 text-right text-sm font-bold text-ink sm:block">{inr(x.outstanding)}</span>
+                  <span className="tabular-nums w-16 text-right text-sm text-muted">{x.days}d</span>
+                  <span className="w-32 text-right"><Chip text={x.shop.status} /></span>
+                </motion.div>
+              ))
+            )}
+          </div>
         </div>
 
+        {/* Side panel */}
         <div className="space-y-4">
-          <TiltCard
-            className={`flex min-h-[150px] cursor-pointer flex-col items-center justify-center gap-2 border-dashed p-5 text-center transition-colors ${drag ? 'border-emerald-400/60 bg-emerald-500/10' : ''}`}
+          <div
+            className={`surface-card relative flex min-h-[140px] cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-dashed p-5 text-center transition-colors ${drag ? 'border-emerald-500/40 bg-emerald-500/5' : ''}`}
+            onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
+            onDragLeave={() => setDrag(false)}
+            onDrop={(e) => { e.preventDefault(); setDrag(false); onFile(e.dataTransfer.files?.[0]); }}
+            onClick={() => file.current?.click()}
           >
-            <div
-              className="absolute inset-0"
-              onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
-              onDragLeave={() => setDrag(false)}
-              onDrop={(e) => { e.preventDefault(); setDrag(false); onFile(e.dataTransfer.files?.[0]); }}
-              onClick={() => file.current?.click()}
-            />
             <input ref={file} type="file" accept=".csv" className="hidden" onChange={(e) => { onFile(e.target.files?.[0]); e.target.value = ''; }} />
-            <span className="text-3xl">📥</span>
-            <p className="font-semibold text-white">Import from Tally</p>
-            <p className="text-xs text-slate-400">Drop your CSV export here or click to browse</p>
-          </TiltCard>
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-emerald2-500 dark:text-emerald-400"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+            <p className="font-semibold text-ink text-sm">Import from Tally</p>
+            <p className="text-xs text-soft">Drop your CSV export here or click to browse</p>
+          </div>
 
-          <Card>
-            <button className="flex w-full items-center justify-between font-bold text-white" onClick={() => setShowCad(!showCad)}>
-              Reminder cadence <span className="text-slate-400">{showCad ? '−' : '+'}</span>
+          <div className="surface-card rounded-xl p-4">
+            <button className="flex w-full items-center justify-between font-bold text-ink" onClick={() => setShowCad(!showCad)}>
+              Reminder cadence <span className="text-soft">{showCad ? '−' : '+'}</span>
             </button>
             {showCad && (
               <div className="mt-3 space-y-2 text-sm">
                 {CADENCE.map((c, k) => (
-                  <label key={c} className="flex items-center gap-3 text-slate-300"><input type="checkbox" checked={on[k]} onChange={() => setOn(on.map((v, j) => (j === k ? !v : v)))} />{c}</label>
+                  <label key={c} className="flex items-center gap-3 text-muted">
+                    <input type="checkbox" checked={on[k]} onChange={() => setOn(on.map((v, j) => (j === k ? !v : v)))} className="accent-emerald2-500" />
+                    {c}
+                  </label>
                 ))}
-                <p className="text-xs text-slate-500">Display only in this prototype. Nothing is scheduled.</p>
+                <p className="text-xs text-soft">Display only in this prototype. Nothing is scheduled.</p>
               </div>
             )}
-          </Card>
+          </div>
 
           <div className="text-center">
-            <button className="text-xs text-slate-400 underline hover:text-slate-200" onClick={() => { dispatch({ t: 'reset' }); toast('Sample data restored'); }}>Reset sample data</button>
+            <button className="text-xs text-soft underline hover:text-ink" onClick={() => { dispatch({ t: 'reset' }); toast('Sample data restored'); }}>Reset sample data</button>
           </div>
         </div>
       </div>
 
       {sel && (
         <Sheet title={sel.shop.name} onClose={() => setOpen(null)}>
-          <div className="mb-3 flex items-center justify-between"><span className="font-display text-2xl font-bold text-white">{inr(sel.outstanding)}</span><Chip text={sel.shop.status} /></div>
-          <table className="mb-4 w-full text-sm">
-            <thead><tr className="text-left text-slate-400"><th>Bill</th><th>Due</th><th className="text-right">Balance</th></tr></thead>
-            <tbody>
-              {sel.open.map((i) => (
-                <tr key={i.no} className="border-t border-white/8"><td className="py-1.5 text-white">{i.no}</td><td className="text-slate-300">{fmtDate(i.due)} <span className="text-slate-500">({daysOverdue(i.due) > 0 ? daysOverdue(i.due) + 'd late' : 'not due'})</span></td><td className="text-right text-white">{inr(balance(i))}</td></tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="mb-3 flex items-center justify-between">
+            <span className="tabular-nums font-display text-2xl font-bold text-ink">{inr(sel.outstanding)}</span>
+            <Chip text={sel.shop.status} />
+          </div>
+          <div className="mb-4 overflow-hidden rounded-lg border border-stone-200 dark:border-white/8">
+            <div className="flex items-center gap-3 bg-stone-100 dark:bg-white/5 px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-soft border-b border-stone-200 dark:border-white/5">
+              <span className="flex-1">Bill</span>
+              <span className="flex-1">Due</span>
+              <span className="w-24 text-right">Balance</span>
+            </div>
+            {sel.open.map((i) => (
+              <div key={i.no} className="ledger-row gap-3 px-3 py-2">
+                <span className="flex-1 text-sm font-semibold text-ink">{i.no}</span>
+                <span className="flex-1 text-sm text-muted">{fmtDate(i.due)} <span className="text-soft">({daysOverdue(i.due) > 0 ? daysOverdue(i.due) + 'd late' : 'not due'})</span></span>
+                <span className="tabular-nums w-24 text-right text-sm font-bold text-ink">{inr(balance(i))}</span>
+              </div>
+            ))}
+          </div>
           <div className="grid grid-cols-2 gap-2">
             <Button kind="ghost" onClick={() => toast(`Calling ${sel.shop.name}… (simulated)`)}>Call</Button>
             <Button onClick={() => { dispatch({ t: 'remind', shop: sel.shop.name }); toast('Reminder sent. See the Shop tab.'); setOpen(null); }}>Send reminder</Button>
           </div>
           <div className="mt-3 flex gap-2">
-            <input value={cash} onChange={(e) => setCash(e.target.value.replace(/\D/g, ''))} inputMode="numeric" placeholder="Cash received (₹)" className="min-w-0 flex-1 rounded-xl border border-white/15 bg-obsidian-700 px-3 py-2 text-sm text-white placeholder:text-slate-500" />
+            <input value={cash} onChange={(e) => setCash(e.target.value.replace(/\D/g, ''))} inputMode="numeric" placeholder="Cash received (₹)" className="focus-ring min-w-0 flex-1 rounded-lg border border-stone-300 dark:border-white/15 bg-white dark:bg-obsidian-700 px-3 py-2 text-sm text-ink dark:text-white placeholder:text-soft" />
             <Button kind="gold" disabled={!cash || Number(cash) > sel.outstanding} onClick={() => { dispatch({ t: 'cash', shop: sel.shop.name, amount: Number(cash) }); toast('Cash logged'); setOpen(null); }}>Log cash</Button>
           </div>
         </Sheet>
