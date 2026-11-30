@@ -2,6 +2,7 @@ import type { State } from '../types';
 import { balance } from './matching';
 import { daysOverdue } from './format';
 import type { SessionEntry } from './sessions';
+import { memoryContext, type MemoryChip } from './memory';
 
 export type CadenceCommand =
   | { type: 'navigate'; tab: 'owner' | 'accountant' | 'shop' | 'matching' }
@@ -66,7 +67,7 @@ export function buildContext(state: State) {
     recoveryRate,
     shops,
     activeModel: typeof localStorage !== 'undefined' ? localStorage.getItem('cadence_ai_model') || 'openai/gpt-oss-20b' : 'openai/gpt-oss-20b',
-  };
+  } as Record<string, unknown>;
 }
 
 /** Build a compact conversation history from the session entries for multi-turn memory. */
@@ -85,6 +86,7 @@ export async function askCadence(params: {
   state: State;
   model?: string;
   history?: SessionEntry[];
+  memory?: MemoryChip[];
 }): Promise<CadenceAgentResponse | null> {
   try {
     const res = await fetch('/api/cadence/agent', {
@@ -93,6 +95,7 @@ export async function askCadence(params: {
       body: JSON.stringify({
         prompt: params.prompt,
         context: buildContext(params.state),
+        memory: params.memory ? memoryContext(params.memory) : '',
         model: params.model,
         history: params.history ? buildHistory(params.history) : [],
       }),

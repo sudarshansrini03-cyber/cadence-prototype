@@ -15,7 +15,7 @@ const panelVariants = {
   },
 };
 
-export default function CadenceAgent({ onNavigate }: { tab: number; onNavigate: (k: number) => void }) {
+export default function CadenceAgent({ tab, onNavigate }: { tab: number; onNavigate: (k: number) => void }) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -42,7 +42,7 @@ export default function CadenceAgent({ onNavigate }: { tab: number; onNavigate: 
             style={{ transformOrigin: 'bottom right' }}
             className="fixed bottom-6 right-6 z-50 h-[calc(100vh-96px)] w-[calc(100vw-32px)] max-w-[460px] overflow-hidden rounded-[20px] surface-card shadow-panel"
           >
-            <CadenceWorkspace onNavigate={onNavigate} onBack={() => setOpen(false)} />
+            <CadenceWorkspace tab={tab} onNavigate={onNavigate} onBack={() => setOpen(false)} />
           </motion.div>
         )}
       </AnimatePresence>

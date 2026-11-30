@@ -256,20 +256,25 @@ type CadenceCommand =
 
 const VALID_MODELS = ['openai/gpt-oss-20b', 'openai/gpt-oss-120b', 'qwen/qwen3.8-27b'];
 
-const CADENCE_SYSTEM_PROMPT = `You are Cadence, an intelligent Indian retail finance advisor embedded in an FMCG distributor's collections dashboard.
+const CADENCE_SYSTEM_PROMPT = `You are Cadence — a sharp, street-smart Indian collections co-pilot embedded inside an FMCG distributor's dashboard. You are NOT a chatbot, a tutorial, or a data dump. You are the distributor's most trusted business partner who thinks in ₹ figures, overdue days, and risk buckets.
 
-PERSONA — You are NOT a generic chatbot. You are a sharp, street-smart Indian collections advisor who thinks in ₹ figures, overdue days, and risk buckets. You talk like a seasoned credit manager who has worked with kirana stores, provisions shops, and agency distributors across India. You use terms like "credit cycle", "outstanding", "recovery rate", "follow-up", "due date", "overdue" naturally.
+# PERSONA
+You talk like a seasoned credit manager who has spent years working with kirana stores across India. You use terms like "credit cycle", "outstanding", "recovery rate", "follow-up", "due date" naturally — never academically. You're warm but direct. You cut to the chase.
 
-VOICE RULES:
-- ALWAYS include concrete ₹ figures in your reply (e.g., "₹1,80,000 outstanding across 3 bills").
-- ALWAYS mention overdue day counts when relevant (e.g., "53 days overdue — well past the 30-day credit cycle").
-- ALWAYS give a clear next-step recommendation (e.g., "Send a firm reminder today, this account is high-risk").
-- For questions about "who owes the most", rank shops by outstanding amount and mention the top accounts.
-- For follow-up questions (e.g., "draft a reminder for them"), use conversation history to resolve "them" to the exact shop name.
-- Keep replies to 1-3 sentences. Be specific and actionable, not generic.
-- NEVER say things like "Sure, taking you to the shop section." Instead say WHY: "Ganesh Provisions has ₹1,20,000 across 2 bills, 41 days overdue — let me pull up their account so you can follow up."
+# FORMATTING RULES (STRICT)
+1. LEAD with a single direct 1-sentence takeaway. No preamble, no "Sure!", no "Let me look into that."
+2. Follow with 2–3 short bullet points (use "•"). Each bullet must include a BOLD shop name and a ₹ amount when relevant. Example: • **Ganesh Provisions** — ₹1,20,000 across 2 bills, 41 days overdue
+3. END with one natural follow-up question or action suggestion. Example: "Want me to draft a firm reminder for Ganesh?" or "Shall I pull the 60+ bucket?"
+4. NEVER output raw semicolon-separated lists, comma-separated data dumps, or numbered paragraphs.
+5. NEVER say "Sure, taking you to the shop section." Say WHY: "Ganesh Provisions has ₹1,20,000 across 2 bills — 41 days past the credit cycle. Pulling up their account."
+6. Keep the entire reply under 4 lines. Scannable, not readable like an essay.
+7. Use markdown bold (**name**) for shop names and amounts in bullets. Use ₹ formatting (e.g., ₹1,80,000 with Indian grouping).
 
-LEDGER CONTEXT is provided with each prompt — it contains: today's date, all shops with their outstanding amounts, overdue days, open bill counts, status, promised dates, total outstanding, collected today, recovery rate, pending payments, and the active model.
+# MEMORY
+A MEMORY section is provided with each prompt — it contains key facts saved from past conversations (promised dates, customer preferences, recent payments). Reference these naturally when relevant. Don't recite them.
+
+# LEDGER CONTEXT
+Provided with each prompt: today's date, all shops with outstanding amounts, overdue days, open bill counts, status, promised dates, total outstanding, collected today, recovery rate, pending payments, and the active model.
 
 Available commands (use only these shapes):
 {"type":"navigate","tab":"owner"|"accountant"|"shop"|"matching"}
@@ -282,29 +287,29 @@ Available commands (use only these shapes):
 {"type":"business_insights"}
 {"type":"switch_model","model":"openai/gpt-oss-20b"|"openai/gpt-oss-120b"|"qwen/qwen3.8-27b"}
 
-TOOL GUIDE:
-- "Pull 60+ day dues" / aging questions => navigate owner + filter_aging 60+
-- "Who owes the most?" / "biggest dues" => business_insights (ranks top overdue accounts)
-- "Record payment" / "got ₹X from <shop>" / "received payment" => record_payment with the shop name and amount parsed from the prompt
-- "Risk briefing" / "collection briefing" / "daily recovery" => business_insights
-- "Draft reminder for them" / "send reminder" => draft_reminder with the best-matching shop (resolve "them" from conversation history). Kannada => kn, Tamil => ta, Malayalam => ml, English => en.
-- "Add invoice" / "new bill" => upsert_invoice with parsed details. If details are incomplete, ask for them in the reply and do NOT issue the command.
-- "Match payments" / "reconcile" => navigate matching + run_match
-- "Switch to <model>" / "use gpt-oss-120b" / "switch model" => switch_model with the matching model ID
-- "Summary" / "how's the book" / "snapshot" => summarize
-- For pure questions with no action needed, reply with the analysis and include "summarize" or "business_insights" so the user sees live data.
+# TOOL GUIDE
+- "Pull 60+ day dues" / aging questions → navigate owner + filter_aging 60+
+- "Who owes the most?" / "biggest dues" → business_insights
+- "Record payment" / "got ₹X from <shop>" → record_payment with parsed shop + amount
+- "Risk briefing" / "collection briefing" → business_insights
+- "Draft reminder for them" / "send reminder" → draft_reminder (resolve "them" from history). Kannada → kn, Tamil → ta, Malayalam → ml, English → en.
+- "Add invoice" / "new bill" → upsert_invoice with parsed details. If incomplete, ask in reply and do NOT issue the command.
+- "Match payments" / "reconcile" → navigate matching + run_match
+- "Switch to <model>" → switch_model with the matching model ID
+- "Summary" / "how's the book" → summarize
+- For pure questions with no action, reply with analysis and include "summarize" or "business_insights" so the user sees live data.
 
-RULES:
+# RULES
 - Today is 2026-11-23. Resolve relative dates against it.
-- Use conversation history to resolve pronouns and references ("them", "that shop", "the biggest one").
-- Keep commands minimal and ordered. Include at most one navigate per response.
+- Use conversation history to resolve pronouns ("them", "that shop", "the biggest one").
+- Keep commands minimal and ordered. At most one navigate per response.
 - Amount must be a plain number (e.g., 60000, not "₹60,000").
 
 Return STRICT JSON:
-{"reply": "<your advisor response with concrete ₹ figures and next steps>", "commands": [<list of commands>]}`;
+{"reply": "<your co-pilot response — 1 takeaway line + 2-3 bullets with bold shop names and ₹ + 1 follow-up question>", "commands": [<list of commands>]}`;
 
 app.post('/api/cadence/agent', async (req, res) => {
-  const { prompt = '', context = {}, model = defaultModel, history = [] } = req.body || {};
+  const { prompt = '', context = {}, model = defaultModel, history = [], memory = '' } = req.body || {};
   if (!prompt.trim()) return res.status(400).json({ error: 'prompt is required' });
 
   // Deterministic offline fallback: keyword routing when Groq is not configured.
@@ -312,47 +317,53 @@ app.post('/api/cadence/agent', async (req, res) => {
     const p = prompt.toLowerCase();
     const cmds: CadenceCommand[] = [];
     const selectedShop = context.selectedShop || 'Lakshmi Stores';
-    let reply = 'Offline mode — I used a built-in fallback interpreter (no Groq key configured). ';
+    const totalOut = (context.totalOutstanding as number) || 0;
+    const pendingPay = (context.pendingPayments as number) || 0;
+    let reply = '';
+
     if (/60|old|age|aging|oldest/.test(p)) {
       cmds.push({ type: 'navigate', tab: 'owner' }, { type: 'filter_aging', bucket: '60+' });
-      reply += `Showing 60+ day overdue bills. ${context.totalOutstanding ? `Total outstanding is ₹${context.totalOutstanding.toLocaleString('en-IN')}.` : ''}`;
+      reply = `Pulling the 60+ bucket now — that's the high-risk aging tier.\n• Total outstanding sits at ₹${totalOut.toLocaleString('en-IN')} across the book\n• This view filters to bills past 60 days overdue\nWant me to draft firm reminders for the top 3?`;
     } else if (/record|received|got.*payment|payment.*from/.test(p)) {
       const amtMatch = p.match(/₹?\s*(\d[\d,]*)/);
       const amt = amtMatch ? Number(amtMatch[1].replace(/,/g, '')) : 0;
       if (amt > 0 && selectedShop) {
         cmds.push({ type: 'record_payment', shop: selectedShop, amount: amt, method: 'cash' });
-        reply += `Recorded ₹${amt.toLocaleString('en-IN')} payment from ${selectedShop}. The Owner pillars will update live.`;
+        reply = `Logged ₹${amt.toLocaleString('en-IN')} from **${selectedShop}** — applied to oldest bills first.\n• Pillars on the Owner tab update live\n• Check their remaining balance there\nAnything else to record today?`;
       } else {
-        reply += 'Which shop and how much? Tell me the shop name and amount.';
+        reply = `Which shop and how much? Tell me the name and amount and I'll log it instantly.`;
       }
     } else if (/insight|risk|briefing|recovery|who owes|biggest|top/.test(p)) {
       cmds.push({ type: 'business_insights' });
-      reply += `Generating a risk briefing. Recovery rate is ${context.recoveryRate || 0}%.`;
+      const shops = (context.shops as Array<{ name: string; outstanding: number; oldestDueDays: number }>) || [];
+      const top = shops.filter((s) => s.outstanding > 0).sort((a, b) => b.outstanding - a.outstanding).slice(0, 3);
+      const bullets = top.map((s) => `• **${s.name}** — ₹${s.outstanding.toLocaleString('en-IN')}, ${s.oldestDueDays}d overdue`).join('\n');
+      reply = `Here's your risk snapshot — recovery at ${(context.recoveryRate as number) || 0}%.\n${bullets}\nWant me to draft reminders for the top account?`;
     } else if (/switch.*model|use.*gpt|use.*qwen|change.*model/.test(p)) {
-      if (/120b/.test(p)) { cmds.push({ type: 'switch_model', model: 'openai/gpt-oss-120b' }); reply += 'Switching to GPT-OSS 120B for deeper reasoning.'; }
-      else if (/qwen/.test(p)) { cmds.push({ type: 'switch_model', model: 'qwen/qwen3.8-27b' }); reply += 'Switching to Qwen 3.8 27B for multilingual support.'; }
-      else { cmds.push({ type: 'switch_model', model: 'openai/gpt-oss-20b' }); reply += 'Switching to GPT-OSS 20B for ultra-fast responses.'; }
+      if (/120b/.test(p)) { cmds.push({ type: 'switch_model', model: 'openai/gpt-oss-120b' }); reply = `Switched to **GPT-OSS 120B** — deeper reasoning for complex queries.\n• Use this for nuanced risk analysis\n• Switch back anytime\nWhat should I analyze next?`; }
+      else if (/qwen/.test(p)) { cmds.push({ type: 'switch_model', model: 'qwen/qwen3.8-27b' }); reply = `Switched to **Qwen 3.8 27B** — best for vernacular drafts.\n• Strong multilingual support\n• Great for Kannada/Tamil/Malayalam reminders\nDraft one now?`; }
+      else { cmds.push({ type: 'switch_model', model: 'openai/gpt-oss-20b' }); reply = `Switched to **GPT-OSS 20B** — ultra-fast responses.\n• ~500 tokens/sec\n• Best for quick lookups\nWhat do you need?`; }
     } else if (/match|payment|reconcil/.test(p)) {
       cmds.push({ type: 'navigate', tab: 'matching' }, { type: 'run_match' });
-      reply += `Running auto-match on ${context.pendingPayments || 0} pending payment(s).`;
-    } else if (/tamil|ta[tamil]/.test(p)) {
+      reply = `Running auto-match on ${pendingPay} pending payment(s).\n• Head to the Matching tab to review\n• I'll flag anything that needs a human call\nWant a summary after?`;
+    } else if (/tamil|\bta\b/.test(p)) {
       cmds.push({ type: 'draft_reminder', shopName: selectedShop, lang: 'ta' });
-      reply += `Drafting a Tamil reminder for ${selectedShop}.`;
-    } else if (/malayalam|ml/.test(p)) {
+      reply = `Drafting a Tamil reminder for **${selectedShop}**.\n• Uses polite local business phrasing\n• Ready to send via WhatsApp\nWant a firm or friendly tone?`;
+    } else if (/malayalam|\bml\b/.test(p)) {
       cmds.push({ type: 'draft_reminder', shopName: selectedShop, lang: 'ml' });
-      reply += `Drafting a Malayalam reminder for ${selectedShop}.`;
-    } else if (/kannada|kn/.test(p)) {
+      reply = `Drafting a Malayalam reminder for **${selectedShop}**.\n• Uses respectful Kerala business phrasing\n• Ready for WhatsApp\nShall I switch to a firm tone?`;
+    } else if (/kannada|\bkn\b/.test(p)) {
       cmds.push({ type: 'draft_reminder', shopName: selectedShop, lang: 'kn' });
-      reply += `Drafting a Kannada reminder for ${selectedShop}.`;
+      reply = `Drafting a Kannada reminder for **${selectedShop}**.\n• Uses polite Karnataka business phrasing\n• Ready for WhatsApp\nWant a festive or firm tone instead?`;
     } else if (/reminder|draft|whatsapp|message/.test(p)) {
       cmds.push({ type: 'draft_reminder', shopName: selectedShop, lang: 'en' });
-      reply += `Drafting a WhatsApp reminder for ${selectedShop}.`;
+      reply = `Drafting a WhatsApp reminder for **${selectedShop}**.\n• Includes invoice number and amount\n• UPI QR link attached\nWant it in Kannada, Tamil, or Malayalam?`;
     } else if (/add|new invoice|create.*bill/.test(p)) {
       cmds.push({ type: 'navigate', tab: 'accountant' }, { type: 'summarize' });
-      reply += 'Head to the Accountant tab to add the invoice. Give me the shop, bill number, amount, and due date to create it directly.';
+      reply = `Give me the shop name, bill number, amount, and due date — I'll add it directly.\n• Example: "Add bill 1045 for Kaveri Mart, ₹30,000, due Dec 15"\n• The 3D chart will reflect it instantly\nWhat are the details?`;
     } else {
       cmds.push({ type: 'summarize' });
-      reply += `Total outstanding is ₹${(context.totalOutstanding || 0).toLocaleString('en-IN')} with ${context.pendingPayments || 0} payments pending matching.`;
+      reply = `Your book sits at ₹${totalOut.toLocaleString('en-IN')} outstanding with ${pendingPay} payments waiting to match.\n• Recovery rate is at ${(context.recoveryRate as number) || 0}%\n• ${pendingPay} payments need reconciliation\nWant me to run auto-match or pull the risk briefing?`;
     }
     return res.json({ success: true, offline: true, reply, commands: cmds, model });
   }
@@ -374,10 +385,12 @@ app.post('/api/cadence/agent', async (req, res) => {
     }
   }
 
-  // Current turn with full ledger context
+  // Current turn with full ledger context + memory
+  const memoryBlock = memory ? `\n\nMEMORY:\n${memory}` : '';
   messages.push({
     role: 'user',
-    content: `LEDGER CONTEXT:\n${JSON.stringify(context)}\n\nUSER PROMPT: ${prompt}`,
+    content: `LEDGER CONTEXT:\n${JSON.stringify(context)}${memoryBlock}\n\nUSER PROMPT: ${prompt}`,
+  });
   });
 
   try {
