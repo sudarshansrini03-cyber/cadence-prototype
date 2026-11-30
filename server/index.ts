@@ -75,10 +75,12 @@ app.post('/api/ai/reminder', async (req, res) => {
   const startTime = Date.now();
 
   const langInstruction =
-    lang === 'hi'
-      ? 'Output purely in Hindi (Devanagari script). Use natural, respectful Indian business Hindi appropriate for talking to a Kirana shopkeeper.'
-      : lang === 'kn'
+    lang === 'kn'
       ? 'Output purely in Kannada script. Use polite, respectful local business phrasing for a Karnataka FMCG retailer.'
+      : lang === 'ta'
+      ? 'Output purely in Tamil script. Use polite, respectful local business phrasing for a Tamil Nadu FMCG retailer.'
+      : lang === 'ml'
+      ? 'Output purely in Malayalam script. Use polite, respectful local business phrasing for a Kerala FMCG retailer.'
       : 'Output in clear, warm Indian English.';
 
   const toneInstruction =
@@ -244,7 +246,7 @@ Output strictly as JSON:
 type CadenceCommand =
   | { type: 'navigate'; tab: 'owner' | 'accountant' | 'shop' | 'matching' }
   | { type: 'filter_aging'; bucket: '0-30' | '31-60' | '60+' }
-  | { type: 'draft_reminder'; shopName: string; lang: 'en' | 'hi' | 'kn'; tone?: 'friendly' | 'firm' | 'festival' }
+  | { type: 'draft_reminder'; shopName: string; lang: 'en' | 'kn' | 'ta' | 'ml'; tone?: 'friendly' | 'firm' | 'festival' }
   | { type: 'upsert_invoice'; shop: string; invoiceNo: string; invoiceDate: string; dueDate: string; amount: number }
   | { type: 'run_match' }
   | { type: 'summarize' }
@@ -272,7 +274,7 @@ LEDGER CONTEXT is provided with each prompt — it contains: today's date, all s
 Available commands (use only these shapes):
 {"type":"navigate","tab":"owner"|"accountant"|"shop"|"matching"}
 {"type":"filter_aging","bucket":"0-30"|"31-60"|"60+"}
-{"type":"draft_reminder","shopName":"<exact shop name from context>","lang":"en"|"hi"|"kn","tone":"friendly"|"firm"|"festival"}
+{"type":"draft_reminder","shopName":"<exact shop name from context>","lang":"en"|"kn"|"ta"|"ml","tone":"friendly"|"firm"|"festival"}
 {"type":"upsert_invoice","shop":"<shop name>","invoiceNo":"<no>","invoiceDate":"YYYY-MM-DD","dueDate":"YYYY-MM-DD","amount":<number>}
 {"type":"run_match"}
 {"type":"summarize"}
@@ -285,7 +287,7 @@ TOOL GUIDE:
 - "Who owes the most?" / "biggest dues" => business_insights (ranks top overdue accounts)
 - "Record payment" / "got ₹X from <shop>" / "received payment" => record_payment with the shop name and amount parsed from the prompt
 - "Risk briefing" / "collection briefing" / "daily recovery" => business_insights
-- "Draft reminder for them" / "send reminder" => draft_reminder with the best-matching shop (resolve "them" from conversation history). Kannada => kn, Hindi => hi, English => en.
+- "Draft reminder for them" / "send reminder" => draft_reminder with the best-matching shop (resolve "them" from conversation history). Kannada => kn, Tamil => ta, Malayalam => ml, English => en.
 - "Add invoice" / "new bill" => upsert_invoice with parsed details. If details are incomplete, ask for them in the reply and do NOT issue the command.
 - "Match payments" / "reconcile" => navigate matching + run_match
 - "Switch to <model>" / "use gpt-oss-120b" / "switch model" => switch_model with the matching model ID
@@ -333,6 +335,12 @@ app.post('/api/cadence/agent', async (req, res) => {
     } else if (/match|payment|reconcil/.test(p)) {
       cmds.push({ type: 'navigate', tab: 'matching' }, { type: 'run_match' });
       reply += `Running auto-match on ${context.pendingPayments || 0} pending payment(s).`;
+    } else if (/tamil|ta[tamil]/.test(p)) {
+      cmds.push({ type: 'draft_reminder', shopName: selectedShop, lang: 'ta' });
+      reply += `Drafting a Tamil reminder for ${selectedShop}.`;
+    } else if (/malayalam|ml/.test(p)) {
+      cmds.push({ type: 'draft_reminder', shopName: selectedShop, lang: 'ml' });
+      reply += `Drafting a Malayalam reminder for ${selectedShop}.`;
     } else if (/kannada|kn/.test(p)) {
       cmds.push({ type: 'draft_reminder', shopName: selectedShop, lang: 'kn' });
       reply += `Drafting a Kannada reminder for ${selectedShop}.`;

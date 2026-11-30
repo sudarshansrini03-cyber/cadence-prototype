@@ -1,90 +1,48 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import CadenceWorkspace from './CadenceWorkspace';
 
-const genieVariants = {
-  initial: {
-    opacity: 0,
-    scaleX: 0.02,
-    scaleY: 0.02,
-    y: '42vh',
-    x: '42vw',
-    borderRadius: '9999px',
-  },
+// macOS Genie-style transition into the bottom-right pill
+const panelVariants = {
+  initial: { opacity: 0, scale: 0.02, y: 0, x: '0%' },
   animate: {
-    opacity: 1,
-    scaleX: 1,
-    scaleY: 1,
-    y: 0,
-    x: 0,
-    borderRadius: '0px',
-    transition: { type: 'spring' as const, stiffness: 200, damping: 26, mass: 0.9 },
+    opacity: 1, scale: 1, y: 0, x: 0,
+    transition: { type: 'spring' as const, stiffness: 220, damping: 26, mass: 0.9 },
   },
   exit: {
-    opacity: 0,
-    scaleX: 0.02,
-    scaleY: 0.02,
-    y: '42vh',
-    x: '42vw',
-    borderRadius: '9999px',
-    transition: { type: 'spring' as const, stiffness: 220, damping: 28, mass: 0.8 },
+    opacity: 0, scale: 0.05,
+    transition: { type: 'spring' as const, stiffness: 280, damping: 30, mass: 0.7 },
   },
-};
-
-const overlayVariants = {
-  initial: { opacity: 0 },
-  animate: { opacity: 1, transition: { duration: 0.25 } },
-  exit: { opacity: 0, transition: { duration: 0.2, delay: 0.15 } },
 };
 
 export default function CadenceAgent({ onNavigate }: { tab: number; onNavigate: (k: number) => void }) {
   const [open, setOpen] = useState(false);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    window.addEventListener('keydown', onKey);
-    document.body.style.overflow = 'hidden';
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      document.body.style.overflow = '';
-    };
-  }, [open]);
-
   return (
     <>
+      {/* Floating Ask Cadence pill — bottom right */}
       <motion.button
         onClick={() => setOpen(true)}
-        whileHover={{ scale: 1.05 }}
-        whileTap={{ scale: 0.95 }}
-        className="glass fixed bottom-24 right-4 z-40 flex items-center gap-2 rounded-full px-4 py-3 text-sm font-semibold text-white lg:bottom-6 lg:right-6 glow-cyan"
+        whileHover={{ scale: 1.04 }}
+        whileTap={{ scale: 0.96 }}
+        className="surface-card focus-ring fixed bottom-6 right-6 z-40 flex items-center gap-2 rounded-full px-4 py-3 text-sm font-semibold text-ink dark:text-white shadow-float"
       >
-        <span className="text-base">✦</span> Ask Cadence
+        <span className="text-base text-emerald2-500 dark:text-emerald-400">✦</span>
+        <span className="hidden sm:inline">Ask Cadence</span>
       </motion.button>
 
       <AnimatePresence>
         {open && (
           <motion.div
-            key="cadence-overlay"
-            variants={overlayVariants}
+            key="cadence-panel"
+            variants={panelVariants}
             initial="initial"
             animate="animate"
             exit="exit"
-            className="fixed inset-0 z-50 bg-obsidian-900/95 backdrop-blur-md"
+            style={{ transformOrigin: 'bottom right' }}
+            className="fixed bottom-6 right-6 z-50 h-[calc(100vh-96px)] w-[calc(100vw-32px)] max-w-[460px] overflow-hidden rounded-[20px] surface-card shadow-panel"
           >
-            <motion.div
-              key="cadence-panel"
-              variants={genieVariants}
-              initial="initial"
-              animate="animate"
-              exit="exit"
-              style={{ transformOrigin: 'bottom right' }}
-              className="absolute inset-0 overflow-hidden bg-obsidian-900"
-            >
-              <CadenceWorkspace onNavigate={onNavigate} onBack={() => setOpen(false)} />
-            </motion.div>
+            <CadenceWorkspace onNavigate={onNavigate} onBack={() => setOpen(false)} />
           </motion.div>
         )}
       </AnimatePresence>

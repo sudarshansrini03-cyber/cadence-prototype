@@ -53,7 +53,7 @@ export async function generateAIReminder(params: {
   amount: number;
   dueDate: string;
   daysOverdue: number;
-  lang: 'en' | 'hi' | 'kn';
+  lang: 'en' | 'kn' | 'ta' | 'ml';
   tone?: 'friendly' | 'firm' | 'festival';
   model?: string;
 }): Promise<AIReminderResponse | null> {

@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Chip } from './ui';
 import { balance } from '../lib/matching';
 import { daysOverdue, inr, lakh } from '../lib/format';
 import { shopSummary, useStore } from '../lib/store';
@@ -125,10 +124,7 @@ async function executeCommands(cmds: CadenceCommand[], { onNavigate, dispatch, s
         const totalOutstanding = sums.reduce((a, x) => a + x.outstanding, 0) + OTHER_CUSTOMERS.reduce((a, b) => a + b, 0);
         const collectedToday = COLLECTED_BASE + state.payments.filter((p) => p.state === 'matched' || p.state === 'confirmed').reduce((a, p) => a + p.amount, 0);
         const recoveryRate = totalOutstanding > 0 ? Math.round((collectedToday / (collectedToday + totalOutstanding)) * 100) : 0;
-        const topRisk = sums.slice(0, 4).map((x) => ({
-          label: `${x.shop.name} · ${x.days}d overdue`,
-          value: inr(x.outstanding),
-        }));
+        const topRisk = sums.slice(0, 4).map((x) => ({ label: `${x.shop.name} · ${x.days}d overdue`, value: inr(x.outstanding) }));
         out.push({
           kind: 'insights',
           title: 'Collection risk briefing',
@@ -140,11 +136,7 @@ async function executeCommands(cmds: CadenceCommand[], { onNavigate, dispatch, s
       case 'switch_model': {
         const modelInfo = GROQ_MODELS.find((m) => m.id === c.model);
         onSwitchModel(c.model);
-        out.push({
-          kind: 'model',
-          title: `Model switched: ${modelInfo?.name ?? c.model}`,
-          detail: `Active Groq model is now ${c.model}. Subsequent prompts will use this model for inference.`,
-        });
+        out.push({ kind: 'model', title: `Model switched: ${modelInfo?.name ?? c.model}`, detail: `Active Groq model is now ${c.model}. Subsequent prompts will use this model for inference.` });
         break;
       }
     }
@@ -166,18 +158,32 @@ function chipText(kind: string): string {
   }
 }
 
+function chipClass(kind: string): string {
+  const map: Record<string, string> = {
+    ledger: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 border border-emerald-500/20',
+    draft: 'bg-amber-500/10 text-amber-600 dark:text-amber-300 border border-amber-500/20',
+    filter: 'bg-cyan-500/10 text-cyan-600 dark:text-cyan-300 border border-cyan-500/20',
+    match: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 border border-emerald-500/20',
+    navigate: 'bg-stone-200/60 text-stone-600 dark:bg-white/8 dark:text-slate-300 border border-stone-300 dark:border-white/10',
+    payment: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 border border-emerald-500/20',
+    insights: 'bg-amber-500/10 text-amber-600 dark:text-amber-300 border border-amber-500/20',
+    model: 'bg-purple-500/10 text-purple-600 dark:text-purple-300 border border-purple-500/20',
+  };
+  return map[kind] ?? map.navigate;
+}
+
 function ActionCard({ r }: { r: ExecResult }) {
   return (
-    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="glass-soft rounded-2xl p-3">
+    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="surface-soft rounded-xl p-3">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-sm font-semibold text-white">{r.title}</p>
-        <Chip text={chipText(r.kind)} />
+        <p className="text-sm font-semibold text-ink">{r.title}</p>
+        <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${chipClass(r.kind)}`}>{chipText(r.kind)}</span>
       </div>
-      <p className="mt-1 whitespace-pre-wrap text-sm text-slate-300">{r.detail}</p>
+      <p className="mt-1 whitespace-pre-wrap text-sm text-muted">{r.detail}</p>
       {r.rows && (
-        <ul className="mt-2 divide-y divide-white/8 border-t border-white/8">
+        <ul className="mt-2 divide-y divide-stone-200 dark:divide-white/5 border-t border-stone-200 dark:border-white/5">
           {r.rows.map((row) => (
-            <li key={row.label} className="flex justify-between py-1.5 text-xs"><span className="text-slate-400">{row.label}</span><span className="font-semibold text-white">{row.value}</span></li>
+            <li key={row.label} className="flex justify-between py-1.5 text-xs"><span className="text-soft">{row.label}</span><span className="tabular-nums font-semibold text-ink">{row.value}</span></li>
           ))}
         </ul>
       )}
@@ -195,33 +201,33 @@ function SessionRow({ session, active, onSelect, onDelete, onExport }: {
   return (
     <div
       onClick={onSelect}
-      className={`group cursor-pointer rounded-xl border p-2.5 transition-all ${active ? 'border-emerald-400/40 bg-emerald-500/10' : 'border-white/8 bg-white/3 hover:border-white/15 hover:bg-white/5'}`}
+      className={`group cursor-pointer rounded-lg border p-2.5 transition-all ${active ? 'border-emerald-500/30 bg-emerald-500/10' : 'border-stone-200 dark:border-white/8 bg-white/50 dark:bg-white/3 hover:border-stone-300 dark:hover:border-white/15'}`}
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
-          <p className={`truncate text-xs font-semibold ${active ? 'text-emerald-200' : 'text-slate-200'}`}>{session.title}</p>
-          <p className="mt-0.5 text-[10px] text-slate-500">{dateStr} · {timeStr} · {session.entries.length} msg</p>
+          <p className={`truncate text-xs font-semibold ${active ? 'text-emerald2-600 dark:text-emerald-200' : 'text-ink'}`}>{session.title}</p>
+          <p className="mt-0.5 text-[10px] text-soft">{dateStr} · {timeStr} · {session.entries.length} msg</p>
         </div>
         <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
           <button
             onClick={(e) => { e.stopPropagation(); onExport(); }}
             title="Export session log (JSON)"
-            className="rounded-md p-1 text-slate-400 hover:text-cyan-300"
+            className="rounded-md p-1 text-soft hover:text-emerald2-600 dark:hover:text-emerald-300"
           >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
           </button>
           {confirmDel ? (
             <button
               onClick={(e) => { e.stopPropagation(); onDelete(); setConfirmDel(false); }}
-              className="rounded-md bg-red-500/20 px-1.5 py-0.5 text-[9px] font-bold text-red-300"
+              className="rounded-md bg-red-500/20 px-1.5 py-0.5 text-[9px] font-bold text-red-500 dark:text-red-300"
             >Del?</button>
           ) : (
             <button
               onClick={(e) => { e.stopPropagation(); setConfirmDel(true); }}
               title="Delete session"
-              className="rounded-md p-1 text-slate-400 hover:text-red-400"
+              className="rounded-md p-1 text-soft hover:text-red-500"
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></svg>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></svg>
             </button>
           )}
         </div>
@@ -243,6 +249,7 @@ export default function CadenceWorkspace({ onNavigate, onBack }: CadenceWorkspac
   const [liveReply, setLiveReply] = useState<string | null>(null);
   const [liveResults, setLiveResults] = useState<ExecResult[]>([]);
   const [activeModel, setActiveModel] = useState<string>(() => localStorage.getItem('cadence_ai_model') || 'openai/gpt-oss-20b');
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const askLock = useRef(false);
 
@@ -263,7 +270,6 @@ export default function CadenceWorkspace({ onNavigate, onBack }: CadenceWorkspac
     let sessionId = activeId;
     if (!sessionId) sessionId = createSession();
 
-    // Build conversation history from active session entries for multi-turn memory
     const history: SessionEntry[] = activeSession ? activeSession.entries : [];
 
     setBusy(true);
@@ -283,7 +289,6 @@ export default function CadenceWorkspace({ onNavigate, onBack }: CadenceWorkspac
       askLock.current = false;
       return;
     }
-    // Handle model switch from server response
     if (res.switchedModel) handleSwitchModel(res.switchedModel);
 
     const results = await executeCommands(res.commands ?? [], { onNavigate, dispatch, state, onSwitchModel: handleSwitchModel });
@@ -296,85 +301,101 @@ export default function CadenceWorkspace({ onNavigate, onBack }: CadenceWorkspac
   const modelLabel = GROQ_MODELS.find((m) => m.id === activeModel)?.name ?? activeModel;
 
   return (
-    <div className="flex h-full w-full bg-obsidian-900 text-white">
-      {/* Sidebar */}
-      <aside className="flex w-72 shrink-0 flex-col border-r border-white/8 bg-obsidian-800/60 backdrop-blur-xl">
-        <div className="flex items-center gap-3 border-b border-white/8 p-4">
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-cyan-500 font-display text-base font-bold text-obsidian-900">C</span>
-          <div className="min-w-0 flex-1">
-            <h1 className="font-display text-base font-bold tracking-tight">Cadence AI</h1>
-            <p className="text-[10px] text-slate-500">Workspace · live dashboard sync</p>
-          </div>
-        </div>
-
-        <div className="p-3">
-          <button
-            onClick={() => createSession()}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-400 to-cyan-400 px-4 py-2.5 text-sm font-bold text-obsidian-900 transition-transform hover:scale-[1.02] active:scale-[0.98]"
-          >
-            <span className="text-lg leading-none">+</span> New
-          </button>
-        </div>
-
-        <div className="flex-1 space-y-1.5 overflow-y-auto px-3 pb-3">
-          {sessions.length === 0 && (
-            <p className="px-2 py-4 text-center text-xs text-slate-600">No conversations yet</p>
-          )}
-          {sessions.map((s) => (
-            <SessionRow
-              key={s.id}
-              session={s}
-              active={s.id === activeId}
-              onSelect={() => setActiveId(s.id)}
-              onDelete={() => deleteSession(s.id)}
-              onExport={() => exportSessionJSON(s)}
+    <div className="flex h-full w-full text-ink dark:text-white">
+      {/* Collapsible session sidebar */}
+      <AnimatePresence initial={false}>
+        {sidebarOpen && (
+          <>
+            <motion.div
+              initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+              onClick={() => setSidebarOpen(false)}
+              className="absolute inset-0 z-10 bg-stone-ink/20 dark:bg-black/50"
             />
-          ))}
-        </div>
-
-        <div className="border-t border-white/8 p-3">
-          <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Active model</p>
-          <p className="text-[11px] text-slate-400">{modelLabel}</p>
-          <p className="mt-2 text-[10px] leading-snug text-slate-600">Actions here update the dashboard behind you in real time.</p>
-        </div>
-      </aside>
+            <motion.aside
+              initial={{ x: '-100%' }} animate={{ x: 0 }} exit={{ x: '-100%' }}
+              transition={{ type: 'spring', stiffness: 300, damping: 30 }}
+              className="absolute left-0 top-0 z-20 flex h-full w-64 flex-col border-r border-stone-200 dark:border-white/8 bg-white dark:bg-obsidian-800/95 backdrop-blur-xl"
+            >
+              <div className="flex items-center justify-between border-b border-stone-200 dark:border-white/8 p-3">
+                <p className="text-sm font-bold text-ink">Conversations</p>
+                <button onClick={() => setSidebarOpen(false)} className="focus-ring rounded-md p-1 text-soft hover:text-ink">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+                </button>
+              </div>
+              <div className="p-2.5">
+                <button
+                  onClick={() => { createSession(); setSidebarOpen(false); }}
+                  className="focus-ring flex w-full items-center justify-center gap-2 rounded-lg bg-emerald2-500 px-3 py-2 text-sm font-bold text-white dark:text-obsidian-900 transition-transform hover:scale-[1.02] active:scale-[0.98]"
+                >
+                  <span className="text-base leading-none">+</span> New
+                </button>
+              </div>
+              <div className="flex-1 space-y-1.5 overflow-y-auto px-2.5 pb-2.5">
+                {sessions.length === 0 && <p className="px-2 py-4 text-center text-xs text-soft">No conversations yet</p>}
+                {sessions.map((s) => (
+                  <SessionRow
+                    key={s.id} session={s} active={s.id === activeId}
+                    onSelect={() => { setActiveId(s.id); setSidebarOpen(false); }}
+                    onDelete={() => deleteSession(s.id)}
+                    onExport={() => exportSessionJSON(s)}
+                  />
+                ))}
+              </div>
+              <div className="border-t border-stone-200 dark:border-white/8 p-2.5">
+                <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-soft">Active model</p>
+                <p className="text-[11px] text-muted">{modelLabel}</p>
+                <p className="mt-2 text-[10px] leading-snug text-soft">Actions here update the dashboard behind you in real time.</p>
+              </div>
+            </motion.aside>
+          </>
+        )}
+      </AnimatePresence>
 
       {/* Chat area */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center justify-between border-b border-white/8 px-6 py-3">
-          <div className="min-w-0">
-            <p className="truncate font-display text-sm font-bold text-white">{activeSession?.title ?? 'Cadence Workspace'}</p>
-            <p className="text-[10px] text-slate-500">{activeSession ? `${activeSession.entries.length} messages` : 'Ready'} · {modelLabel}</p>
+        <header className="flex items-center justify-between gap-2 border-b border-stone-200 dark:border-white/8 px-4 py-3">
+          <div className="flex min-w-0 items-center gap-2">
+            <button
+              onClick={() => setSidebarOpen(true)}
+              title="Show conversations"
+              className="focus-ring flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-stone-300 dark:border-white/10 bg-white dark:bg-white/5 text-soft hover:text-ink transition-colors"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M3 12h18M3 6h18M3 18h18"/></svg>
+            </button>
+            <div className="min-w-0">
+              <p className="truncate font-display text-sm font-bold text-ink">{activeSession?.title ?? 'Cadence Workspace'}</p>
+              <p className="text-[10px] text-soft">{activeSession ? `${activeSession.entries.length} messages` : 'Ready'} · {modelLabel}</p>
+            </div>
           </div>
-          <div className="flex shrink-0 items-center gap-3">
+          <div className="flex shrink-0 items-center gap-2">
             {activeSession && (
               <button
                 onClick={() => exportSessionJSON(activeSession)}
-                className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-semibold text-slate-300 transition-colors hover:border-cyan-400/40 hover:text-cyan-300"
+                title="Export session log"
+                className="focus-ring flex items-center gap-1.5 rounded-lg border border-stone-300 dark:border-white/10 bg-white dark:bg-white/5 px-2.5 py-1.5 text-xs font-semibold text-muted transition-colors hover:text-ink"
               >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
-                Export Session Log
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
               </button>
             )}
             <button
               onClick={onBack}
-              className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-semibold text-slate-200 transition-colors hover:border-emerald-400/40 hover:bg-emerald-500/10 hover:text-emerald-200"
+              title="Close"
+              className="focus-ring flex h-8 w-8 items-center justify-center rounded-lg border border-stone-300 dark:border-white/10 bg-white dark:bg-white/5 text-soft hover:text-ink transition-colors"
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 12H5" /><polyline points="12 19 5 12 12 5" /></svg>
-              Back to Dashboard
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
             </button>
           </div>
         </header>
 
-        <div ref={scroller} className="flex-1 space-y-3 overflow-y-auto p-6">
+        <div ref={scroller} className="flex-1 space-y-3 overflow-y-auto p-4">
           {activeSession && activeSession.entries.length === 0 && !busy && !liveReply && (
             <div className="space-y-4">
-              <div className="rounded-2xl border border-emerald-400/20 bg-emerald-500/5 p-4">
-                <p className="text-sm text-slate-300">I&apos;m Cadence, your collections advisor. Ask me to pull overdue dues, draft WhatsApp reminders in Hindi or Kannada, record payments, run a risk briefing, or switch AI models — I&apos;ll act on the live ledger behind you.</p>
+              <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3.5">
+                <p className="text-sm text-muted">I&apos;m Cadence, your collections advisor. Ask me to pull overdue dues, draft WhatsApp reminders in Kannada, Tamil, or Malayalam, record payments, run a risk briefing, or switch AI models — I&apos;ll act on the live ledger behind you.</p>
               </div>
               <div className="flex flex-wrap gap-2">
                 {QUICK_PROMPTS.map((q) => (
-                  <button key={q} onClick={() => ask(q)} className="rounded-full border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:border-emerald-400/40 hover:bg-emerald-500/10 hover:text-emerald-200">
+                  <button key={q} onClick={() => ask(q)} className="focus-ring rounded-full border border-stone-300 dark:border-white/10 bg-white dark:bg-white/5 px-3 py-1.5 text-xs font-medium text-muted transition-colors hover:border-emerald-500/40 hover:bg-emerald-500/10 hover:text-emerald2-600 dark:hover:text-emerald-200">
                     {q}
                   </button>
                 ))}
@@ -383,12 +404,12 @@ export default function CadenceWorkspace({ onNavigate, onBack }: CadenceWorkspac
           )}
 
           {activeSession?.entries.map((entry, i) => (
-            <div key={i} className="space-y-3">
-              <div className="rounded-2xl border border-white/10 bg-white/5 p-3 text-sm text-slate-200">
-                <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">You · {new Date(entry.timestamp).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true })}</p>
+            <div key={i} className="space-y-2.5">
+              <div className="rounded-xl border border-stone-200 dark:border-white/10 bg-stone-100 dark:bg-white/5 p-3 text-sm text-ink">
+                <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-soft">You · {new Date(entry.timestamp).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true })}</p>
                 {entry.prompt}
               </div>
-              <div className={`rounded-2xl border p-3 text-sm ${entry.offline ? 'border-amber-400/30 bg-amber-500/10 text-amber-100' : 'border-emerald-400/30 bg-emerald-500/10 text-emerald-50'}`}>
+              <div className={`rounded-xl border p-3 text-sm ${entry.offline ? 'border-amber-500/20 bg-amber-500/5 text-amber-700 dark:text-amber-200' : 'border-emerald-500/20 bg-emerald-500/5 text-emerald-800 dark:text-emerald-50'}`}>
                 {entry.reply}
               </div>
               <AnimatePresence>
@@ -398,15 +419,13 @@ export default function CadenceWorkspace({ onNavigate, onBack }: CadenceWorkspac
           ))}
 
           {busy && (
-            <div className="flex items-center gap-2 text-sm text-slate-400">
-              <span className="h-2 w-2 animate-ping rounded-full bg-emerald-400" /> Thinking through the ledger…
+            <div className="flex items-center gap-2 text-sm text-soft">
+              <span className="h-2 w-2 animate-ping rounded-full bg-emerald2-500" /> Thinking through the ledger…
             </div>
           )}
 
           {liveReply && !busy && (
-            <div className="rounded-2xl border border-emerald-400/30 bg-emerald-500/10 p-3 text-sm text-emerald-50">
-              {liveReply}
-            </div>
+            <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3 text-sm text-emerald-800 dark:text-emerald-50">{liveReply}</div>
           )}
 
           {liveResults.length > 0 && !busy && (
@@ -416,20 +435,18 @@ export default function CadenceWorkspace({ onNavigate, onBack }: CadenceWorkspac
           )}
         </div>
 
-        <div className="border-t border-white/10 p-4">
+        <div className="border-t border-stone-200 dark:border-white/10 p-3">
           <form
             onSubmit={(e) => { e.preventDefault(); ask(input); }}
-            className="flex items-center gap-2 rounded-2xl border border-white/15 bg-obsidian-700/80 p-1.5 focus-within:border-emerald-400/50"
+            className="focus-within:border-emerald-500/50 flex items-center gap-2 rounded-xl border border-stone-300 dark:border-white/15 bg-white dark:bg-obsidian-700/80 p-1.5"
           >
             <input
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Ask Cadence… e.g. 'Who owes the most?' or 'Record ₹25,000 from Mahadev'"
-              className="min-w-0 flex-1 bg-transparent px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none"
+              placeholder="Ask Cadence… e.g. 'Who owes the most?'"
+              className="focus:outline-none min-w-0 flex-1 bg-transparent px-2.5 py-2 text-sm text-ink dark:text-white placeholder:text-soft"
             />
-            <button type="submit" disabled={busy || !input.trim()} className="rounded-xl bg-gradient-to-r from-emerald-400 to-cyan-400 px-4 py-2 text-sm font-bold text-obsidian-900 disabled:opacity-40">
-              Run
-            </button>
+            <button type="submit" disabled={busy || !input.trim()} className="focus-ring rounded-lg bg-emerald2-500 px-3.5 py-2 text-sm font-bold text-white dark:text-obsidian-900 disabled:opacity-40">Run</button>
           </form>
         </div>
       </div>

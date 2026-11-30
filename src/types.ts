@@ -1,4 +1,5 @@
-export type Lang = 'en' | 'hi' | 'kn';
+export type Lang = 'en' | 'kn' | 'ta' | 'ml';
+export type Theme = 'light' | 'dark';
 export interface Invoice { no: string; shop: string; date: string; due: string; amount: number; paid: number }
 export interface Shop { name: string; status: string; promised?: string; askedCall?: boolean; reminded?: boolean }
 export type PayState = 'pending' | 'matched' | 'review' | 'confirmed';
@@ -13,4 +14,3 @@ export interface State {
   lang: Lang;
   selectedShop?: string;
 }
-

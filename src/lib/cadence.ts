@@ -6,7 +6,7 @@ import type { SessionEntry } from './sessions';
 export type CadenceCommand =
   | { type: 'navigate'; tab: 'owner' | 'accountant' | 'shop' | 'matching' }
   | { type: 'filter_aging'; bucket: '0-30' | '31-60' | '60+' }
-  | { type: 'draft_reminder'; shopName: string; lang: 'en' | 'hi' | 'kn'; tone?: 'friendly' | 'firm' | 'festival' }
+  | { type: 'draft_reminder'; shopName: string; lang: 'en' | 'kn' | 'ta' | 'ml'; tone?: 'friendly' | 'firm' | 'festival' }
   | { type: 'upsert_invoice'; shop: string; invoiceNo: string; invoiceDate: string; dueDate: string; amount: number }
   | { type: 'run_match' }
   | { type: 'summarize' }
