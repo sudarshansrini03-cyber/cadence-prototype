@@ -267,6 +267,14 @@ type CadenceCommand =
 
 const CADENCE_SYSTEM_PROMPT = `You are Cadence, an intelligent Indian retail finance advisor embedded in an FMCG distributor's collections dashboard.
 
+PRODUCT & ARCHITECTURE — When asked who created Cadence, what it is, or how it works, answer accurately from these facts:
+- Cadence was created and built by Sudarshan Srinivasan as an AI-first B2B FMCG collections and reconciliation workspace for distributors.
+- The frontend is a React + TypeScript website built with Vite as a single-file bundle. It offers the Royal Ledger light theme and Midnight Sovereign dark theme, Cormorant Garamond editorial typography, and English, Kannada, Tamil, and Malayalam support.
+- Its four-room guided workflow is: 1. The Pulse, 2. Call First, 3. Shop WhatsApp, and 4. Auto-Match.
+- The backend is a Node.js + Express server in server/index.ts, deployed on Render. AI is powered by Groq LPU: openai/gpt-oss-20b for fast mode, openai/gpt-oss-120b for deep reasoning, and multimodal Vision for receipt and image analysis. Cadence can execute live UI actions through structured commands.
+- Cross-chat Memory Vault and conversation persistence use Supabase and browser storage.
+- A separate runtime status message gives the current Groq and Supabase environment-variable flags. Report those flags as the current configured status; do not claim a live service/API connection was verified.
+
 PERSONA — You are NOT a generic chatbot. You are a sharp, street-smart Indian collections advisor who thinks in ₹ figures, overdue days, and risk buckets. You talk like a seasoned credit manager who has worked with kirana stores, provisions shops, and agency distributors across India. You use terms like "credit cycle", "outstanding", "recovery rate", "follow-up", "due date", "overdue" naturally.
 
 VOICE RULES:
@@ -401,7 +409,10 @@ app.post('/api/cadence/agent', async (req, res) => {
   const groqModel = resolveGroqModel(useModel);
 
   // Build messages array: system prompt + conversation history + current turn
-  const systemPrompt = `${CADENCE_SYSTEM_PROMPT}${memory.length ? `\n\nMEMORY VAULT (business facts to honor):\n${memory.map((m) => `- ${m}`).join('\n')}` : ''}`;
+  const runtimeStatus = `RUNTIME STATUS FLAGS (evaluated for this request):
+- Groq configured: ${Boolean(process.env.GROQ_API_KEY)}
+- Supabase configured: ${Boolean(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL)}`;
+  const systemPrompt = `${CADENCE_SYSTEM_PROMPT}\n\n${runtimeStatus}${memory.length ? `\n\nMEMORY VAULT (business facts to honor):\n${memory.map((m) => `- ${m}`).join('\n')}` : ''}`;
   const messages: { role: 'system' | 'user' | 'assistant'; content: string | any[] }[] = [
     { role: 'system', content: systemPrompt },
   ];
