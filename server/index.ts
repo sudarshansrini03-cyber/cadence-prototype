@@ -16,6 +16,7 @@ const viteOrigin = process.env.VITE_DEV_ORIGIN || 'http://localhost:5173';
 const groqApiKey = process.env.GROQ_API_KEY || '';
 const defaultModel = process.env.DEFAULT_MODEL || 'openai/gpt-oss-20b';
 const VISION_MODEL = 'meta-llama/llama-4-scout-17b-16e-instruct';
+const VISION_FALLBACK = 'meta-llama/llama-4-maverick-17b-128e-instruct';
 const TODAY = new Date().toISOString().slice(0, 10);
 const MODEL_MAP: Record<string, string> = {
   'gpt-oss-20b': 'openai/gpt-oss-20b',
@@ -48,7 +49,8 @@ if (isProd) {
     viteProxy!(req, res, next);
   });
 }
-app.use(express.json({ limit: '15mb' }));
+app.use(express.json({ limit: '25mb' }));
+app.use(express.urlencoded({ extended: true, limit: '25mb' }));
 
 // 1. Health check & status
 app.get('/api/health', async (_req, res) => {
@@ -424,7 +426,7 @@ app.post('/api/cadence/agent', async (req, res) => {
   }
 
   try {
-    const candidates = image ? [VISION_MODEL] : [groqModel];
+    const candidates = image ? [VISION_MODEL, VISION_FALLBACK] : [groqModel];
     let parsed: any;
     let lastErr: any;
     for (const candidate of candidates) {
@@ -471,6 +473,15 @@ app.post('/api/cadence/agent', async (req, res) => {
           console.warn(`Cadence model ${candidate} failed (${callErr?.message}).`);
         }
       }
+    }
+    if (!parsed && image) {
+      const errorMessage =
+        typeof lastErr?.message === 'string' ? lastErr.message : String(lastErr || 'Unknown error');
+      return res.status(200).json({
+        success: true,
+        offline: true,
+        reply: `Vision error: ${errorMessage}`,
+      });
     }
     if (!parsed) throw lastErr;
 

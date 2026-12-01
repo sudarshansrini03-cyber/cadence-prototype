@@ -63,6 +63,66 @@ const LANG_MAP: Record<string, Language> = {
   ml: "മലയാളം",
 };
 type Attachment = { name: string; dataUrl: string };
+const MAX_IMAGE_DATA_URL_LENGTH = 300 * 1024;
+
+function readBlobAsDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error("The selected file could not be read."));
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function compressImage(file: File): Promise<string> {
+  const image = new Image();
+  const imageUrl = URL.createObjectURL(file);
+  try {
+    await new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve();
+      image.onerror = () => reject(new Error("The selected image could not be decoded."));
+      image.src = imageUrl;
+    });
+
+    let scale = Math.min(1, 1024 / image.naturalWidth, 1024 / image.naturalHeight);
+    let quality = 0.8;
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Image compression is unavailable in this browser.");
+
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob(
+          (result) =>
+            result
+              ? resolve(result)
+              : reject(new Error("The selected image could not be compressed.")),
+          "image/jpeg",
+          quality,
+        );
+      });
+      const dataUrl = await readBlobAsDataUrl(blob);
+      if (dataUrl.length < MAX_IMAGE_DATA_URL_LENGTH) return dataUrl;
+
+      if (quality > 0.4) {
+        quality = Math.max(0.4, quality - 0.1);
+      } else {
+        scale *= Math.max(
+          0.1,
+          Math.min(0.85, 0.9 * Math.sqrt(MAX_IMAGE_DATA_URL_LENGTH / dataUrl.length)),
+        );
+        quality = 0.8;
+      }
+    }
+
+    throw new Error("The image could not be compressed below 300 KB.");
+  } finally {
+    URL.revokeObjectURL(imageUrl);
+  }
+}
 
 type Props = {
   open: boolean;
@@ -94,6 +154,7 @@ export function Concierge({
   const [settings, setSettings] = useState<IntelligenceSettings>(DEFAULT_SETTINGS);
   const [hydrated, setHydrated] = useState(false);
   const [storageError, setStorageError] = useState("");
+  const [uploadError, setUploadError] = useState("");
   const [sidebar, setSidebar] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [limitOpen, setLimitOpen] = useState(false);
@@ -156,13 +217,21 @@ export function Concierge({
     setInput("");
     if (window.innerWidth < 640) setSidebar(false);
   }
-  function readFile(file: File) {
-    const reader = new FileReader();
-    reader.onload = () => {
-      setAttachment({ name: file.name, dataUrl: String(reader.result) });
-      setModel(MODEL_LABEL["qwen3.8-27b"]);
-    };
-    reader.readAsDataURL(file);
+  async function readFile(file: File) {
+    setUploadError("");
+    try {
+      const dataUrl = file.type.startsWith("image/")
+        ? await compressImage(file)
+        : await readBlobAsDataUrl(file);
+      setAttachment({ name: file.name, dataUrl });
+      if (file.type.startsWith("image/")) {
+        setModel(MODEL_LABEL["qwen3.8-27b"]);
+      }
+    } catch (error) {
+      setUploadError(
+        error instanceof Error ? error.message : "The selected file could not be attached.",
+      );
+    }
   }
   function onPickFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -480,6 +549,11 @@ export function Concierge({
             {storageError && (
               <p className="storage-warning" role="alert">
                 {storageError}
+              </p>
+            )}
+            {uploadError && (
+              <p className="storage-warning" role="alert">
+                {uploadError}
               </p>
             )}
             <div className="ai-composer-wrap">
