@@ -1188,6 +1188,16 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.chat-message img.chat-image {
+  display: block;
+  max-width: min(240px, 70%);
+  max-height: 180px;
+  width: auto;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  margin-bottom: 10px;
+  object-fit: cover;
+}
 .google-search {
   display: flex;
   align-items: center;
@@ -1197,6 +1207,13 @@
   border: 1px solid var(--border);
   border-radius: 30px;
   background: var(--card);
+}
+.google-search button {
+  height: 27px;
+  font-size: 10px;
+  padding: 0 10px;
+  flex-shrink: 0;
+  gap: 4px;
 }
 .google-search svg {
   width: 14px;

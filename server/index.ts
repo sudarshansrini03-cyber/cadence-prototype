@@ -49,7 +49,7 @@ if (isProd) {
     viteProxy!(req, res, next);
   });
 }
-app.use(express.json());
+app.use(express.json({ limit: '15mb' }));
 
 // 1. Health check & status
 app.get('/api/health', async (_req, res) => {
@@ -432,34 +432,31 @@ app.post('/api/cadence/agent', async (req, res) => {
   }
 
   try {
+    // Model fallback chain: scout → maverick → text-only 20b, so screenshot analysis never dies.
+    const candidates = image ? [groqModel, VISION_FALLBACK, 'openai/gpt-oss-20b'] : [groqModel];
     let parsed: any;
-    let activeGroqModel = groqModel;
-    try {
-      const completion = await groq!.chat.completions.create({
-        model: activeGroqModel,
-        messages: messages as any,
-        temperature: 0.25,
-        max_tokens: 1200,
-        response_format: { type: 'json_object' },
-      } as any);
-      parsed = JSON.parse(completion.choices[0]?.message?.content || '{}');
-    } catch (callErr: any) {
-      // Automatic vision fallback so screenshot analysis never fails on a model outage.
-      if (image && activeGroqModel !== VISION_FALLBACK) {
-        console.warn(`Vision model ${activeGroqModel} failed (${callErr?.message}); retrying with ${VISION_FALLBACK}`);
-        activeGroqModel = VISION_FALLBACK;
-        const retry = await groq!.chat.completions.create({
-          model: activeGroqModel,
-          messages: messages as any,
+    let lastErr: any;
+    for (const candidate of candidates) {
+      const attemptMessages =
+        candidate === 'openai/gpt-oss-20b' && image
+          ? messages.map((m) => (typeof m.content === 'string' ? m : { ...m, content: turnText }))
+          : messages;
+      try {
+        const completion = await groq!.chat.completions.create({
+          model: candidate,
+          messages: attemptMessages as any,
           temperature: 0.25,
           max_tokens: 1200,
           response_format: { type: 'json_object' },
         } as any);
-        parsed = JSON.parse(retry.choices[0]?.message?.content || '{}');
-      } else {
-        throw callErr;
+        parsed = JSON.parse(completion.choices[0]?.message?.content || '{}');
+        break;
+      } catch (callErr: any) {
+        lastErr = callErr;
+        console.warn(`Cadence model ${candidate} failed (${callErr?.message}); trying next fallback.`);
       }
     }
+    if (!parsed) throw lastErr;
 
     let switchedModel: string | undefined;
     if (autoSwitched) switchedModel = 'qwen3.8-27b';

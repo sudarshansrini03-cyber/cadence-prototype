@@ -226,10 +226,11 @@ export function Concierge({
     };
     const context = settings.autoMemory ? extractMemories(content, memories) : memories;
     if (settings.autoMemory) setMemories(context);
+    const sentImage = attachment?.dataUrl ?? null;
     const updated: Thread = {
       ...thread,
       title: thread.messages.length ? thread.title : (content || attachment?.name || "New conversation").slice(0, 38),
-      messages: [...thread.messages, { id: crypto.randomUUID(), role: "user", content: content || `Analyzed screenshot: ${attachment?.name}` }],
+      messages: [...thread.messages, { id: crypto.randomUUID(), role: "user", content: content || `Analyzed screenshot: ${attachment?.name}`, image: sentImage ?? undefined }],
     };
     setThreads((old) =>
       old.some((item) => item.id === thread.id)
@@ -239,7 +240,6 @@ export function Concierge({
     setActiveId(thread.id);
     setInput("");
     setSidebar(false);
-    const sentImage = attachment;
     setAttachment(null);
     setPending(true);
     setConnection("Connecting…");
@@ -248,7 +248,7 @@ export function Concierge({
     try {
       const result = await askAgent({
         message: content,
-        image: sentImage?.dataUrl ?? null,
+        image: sentImage,
         history: thread.messages.map(({ role, content: previousContent }) => ({
           role,
           content: previousContent,
@@ -441,6 +441,7 @@ export function Concierge({
                         Cadence
                       </div>
                     )}
+                    {message.image && <img className="chat-image" src={message.image} alt="Attached screenshot" />}
                     {message.content}
                   </div>
                 ))}
@@ -515,6 +516,7 @@ export function Concierge({
                     className="google-search"
                     onSubmit={(event) => {
                       event.preventDefault();
+                      event.stopPropagation();
                       const query = googleQuery.trim();
                       if (query)
                         window.open(
@@ -522,8 +524,6 @@ export function Concierge({
                           "_blank",
                           "noopener,noreferrer",
                         );
-                      setGoogleOpen(false);
-                      setGoogleQuery("");
                     }}
                   >
                     <Search aria-hidden="true" />
@@ -535,12 +535,31 @@ export function Concierge({
                       onChange={(event) => setGoogleQuery(event.target.value)}
                       onKeyDown={(event) => {
                         if (event.key === "Escape") {
+                          event.stopPropagation();
                           setGoogleOpen(false);
                           setGoogleQuery("");
                         }
                       }}
                     />
-                    <Button type="button" variant="ghost" size="icon" aria-label="Cancel search" onClick={() => { setGoogleOpen(false); setGoogleQuery(""); }}>
+                    <Button
+                      type="submit"
+                      variant="ghost"
+                      title="Search Google"
+                      aria-label="Search Google"
+                    >
+                      Search
+                      <ArrowUpRight />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Cancel search"
+                      onClick={() => {
+                        setGoogleOpen(false);
+                        setGoogleQuery("");
+                      }}
+                    >
                       <X />
                     </Button>
                   </form>
