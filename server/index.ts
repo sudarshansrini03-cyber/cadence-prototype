@@ -309,8 +309,13 @@ Return STRICT JSON:
 {"reply": "<your co-pilot response — 1 takeaway line + 2-3 bullets with bold shop names and ₹ + 1 follow-up question>", "commands": [<list of commands>]}`;
 
 app.post('/api/cadence/agent', async (req, res) => {
-  const { prompt = '', context = {}, model = defaultModel, history = [], memory = '' } = req.body || {};
-  if (!prompt.trim()) return res.status(400).json({ error: 'prompt is required' });
+  const body = req.body || {};
+  const prompt = String(body.message ?? body.prompt ?? '');
+  const context = body.appContext ?? body.context ?? {};
+  const model = body.model || defaultModel;
+  const history = Array.isArray(body.history) ? body.history : [];
+  const memory = Array.isArray(body.memory) ? body.memory.filter(Boolean).join('\n') : String(body.memory ?? '');
+  if (!prompt.trim()) return res.status(400).json({ error: 'prompt or message is required' });
 
   // Deterministic offline fallback: keyword routing when Groq is not configured.
   if (!groq) {
@@ -365,7 +370,7 @@ app.post('/api/cadence/agent', async (req, res) => {
       cmds.push({ type: 'summarize' });
       reply = `Your book sits at ₹${totalOut.toLocaleString('en-IN')} outstanding with ${pendingPay} payments waiting to match.\n• Recovery rate is at ${(context.recoveryRate as number) || 0}%\n• ${pendingPay} payments need reconciliation\nWant me to run auto-match or pull the risk briefing?`;
     }
-    return res.json({ success: true, offline: true, reply, commands: cmds, model });
+    return res.json({ success: true, offline: true, reply, commands: cmds, actions: cmds, model });
   }
 
   const startTime = Date.now();
@@ -415,6 +420,7 @@ app.post('/api/cadence/agent', async (req, res) => {
       offline: false,
       reply: parsed.reply || 'Done.',
       commands,
+      actions: commands,
       model: useModel,
       switchedModel,
       durationMs: Date.now() - startTime,
@@ -423,7 +429,6 @@ app.post('/api/cadence/agent', async (req, res) => {
     console.error('Cadence Agent API Error:', err);
     res.status(500).json({ error: err.message || 'Cadence agent failed' });
   }
-});
 
 if (isProd) {
   app.use((req, res, next) => {
