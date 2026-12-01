@@ -12,7 +12,9 @@ import {
   Globe2,
   Info,
   Menu,
+  PanelLeftClose,
   Plus,
+  Pencil,
   Search,
   Settings2,
   Trash2,
@@ -295,6 +297,8 @@ export function Concierge({
   const [storageError, setStorageError] = useState("");
   const [uploadError, setUploadError] = useState("");
   const [sidebar, setSidebar] = useState(false);
+  const [renamingThreadId, setRenamingThreadId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [limitOpen, setLimitOpen] = useState(false);
   const [input, setInput] = useState("");
@@ -309,6 +313,7 @@ export function Concierge({
   const [connection, setConnection] = useState("Ready when you are");
   const [suggestedActions, setSuggestedActions] = useState<string[]>([]);
   const messagesEnd = useRef<HTMLDivElement>(null);
+  const cancelRenameOnBlur = useRef(false);
   const active = threads.find((thread) => thread.id === activeId);
 
   useEffect(() => {
@@ -374,6 +379,24 @@ export function Concierge({
     setInput("");
     setAttachments([]);
     if (window.innerWidth < 640) setSidebar(false);
+  }
+  function startRename(thread: Thread) {
+    cancelRenameOnBlur.current = false;
+    setRenamingThreadId(thread.id);
+    setRenameDraft(thread.title);
+  }
+  function saveRename(threadId: string) {
+    const title = renameDraft.trim();
+    if (title) {
+      setThreads((old) =>
+        old.map((thread) => (thread.id === threadId ? { ...thread, title } : thread)),
+      );
+    }
+    setRenamingThreadId(null);
+  }
+  function cancelRename() {
+    cancelRenameOnBlur.current = true;
+    setRenamingThreadId(null);
   }
   async function readFile(
     file: File,
@@ -649,12 +672,12 @@ export function Concierge({
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="ml-auto"
-                  title="Close history"
-                  aria-label="Close history"
+                  className="ml-auto h-8 w-8 rounded-md border border-border/60 bg-card/60"
+                  title="Close sidebar"
+                  aria-label="Close sidebar"
                   onClick={() => setSidebar(false)}
                 >
-                  <X />
+                  <PanelLeftClose style={{ width: 16, height: 16 }} />
                 </Button>
               </div>
               <Button
@@ -671,14 +694,56 @@ export function Concierge({
                 {threads.length === 0 && <p className="empty-history">No conversations yet.</p>}
                 {threads.map((thread) => (
                   <div className="thread-row" data-active={activeId === thread.id} key={thread.id}>
+                    {renamingThreadId === thread.id ? (
+                      <input
+                        autoFocus
+                        aria-label={`Rename ${thread.title}`}
+                        className="h-7 min-w-0 flex-1 rounded border border-border bg-background px-2 text-xs outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                        value={renameDraft}
+                        onChange={(event) => setRenameDraft(event.target.value)}
+                        onBlur={() => {
+                          if (cancelRenameOnBlur.current) {
+                            cancelRenameOnBlur.current = false;
+                            return;
+                          }
+                          saveRename(thread.id);
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") {
+                            event.preventDefault();
+                            saveRename(thread.id);
+                          } else if (event.key === "Escape") {
+                            event.preventDefault();
+                            cancelRename();
+                          }
+                        }}
+                      />
+                    ) : (
+                      <Button
+                        variant="ghost"
+                        onClick={() => {
+                          setActiveId(thread.id);
+                          if (window.innerWidth < 640) setSidebar(false);
+                        }}
+                        onDoubleClick={(event) => {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          startRename(thread);
+                        }}
+                      >
+                        <span>{thread.title.trim() || "New conversation"}</span>
+                      </Button>
+                    )}
                     <Button
                       variant="ghost"
-                      onClick={() => {
-                        setActiveId(thread.id);
-                        if (window.innerWidth < 640) setSidebar(false);
-                      }}
+                      size="icon"
+                      className="h-[26px] w-[26px] shrink-0"
+                      title={`Rename ${thread.title}`}
+                      aria-label={`Rename ${thread.title}`}
+                      disabled={pending || renamingThreadId === thread.id}
+                      onClick={() => startRename(thread)}
                     >
-                      <span>{thread.title}</span>
+                      <Pencil />
                     </Button>
                     <Button
                       variant="ghost"
