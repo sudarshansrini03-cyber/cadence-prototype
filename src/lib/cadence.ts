@@ -39,9 +39,41 @@ export function extractMemories(text: string, existing: Memory[], now = Date.now
   const facts = text
     .split(/(?<=[.!?])\s+|\n/)
     .map((line) => line.trim())
-    .filter((line) =>
-      /promis|prefer|credit|rule|paid|payment|remind|language|remember|call.*(?:on|at)/i.test(line),
-    );
+    .flatMap((line): string[] => {
+      if (!line || line.endsWith("?")) return [];
+
+      const languagePreference = line.match(
+        /^(?:i prefer (?:reminders? )?in|my preferred (?:reminder )?language is|always remind me in)\s+(English|Kannada|Tamil|Malayalam)[.!]?$/i,
+      );
+      if (languagePreference) {
+        return [`Reminder language preference: ${languagePreference[1]}.`];
+      }
+
+      const responsePreference = line.match(
+        /^i prefer\s+(concise|brief|detailed|warm|formal|friendly|direct)\s+(replies|responses|reminders)[.!]?$/i,
+      );
+      if (responsePreference) {
+        return [`Response preference: ${responsePreference[1]} ${responsePreference[2]}.`];
+      }
+
+      const paymentPromise = line.match(
+        /^([\p{Lu}][\p{L}\d&'. -]{1,39}?)\s+(?:promised to pay|will pay)\s+([^.!?]+)[.!]?$/u,
+      );
+      if (paymentPromise) {
+        return [`Payment promise: ${paymentPromise[1].trim()} will pay ${paymentPromise[2].trim()}.`];
+      }
+
+      const creditRule = line.match(
+        /^(?:max(?:imum)?\s+(\d+)\s+days? credit for\s+([\p{Lu}][\p{L}\d&'. -]{1,39})|([\p{Lu}][\p{L}\d&'. -]{1,39})\s+(?:has )?(?:a )?max(?:imum)? of\s+(\d+)\s+days? credit)[.!]?$/iu,
+      );
+      if (creditRule) {
+        const days = creditRule[1] ?? creditRule[4];
+        const shop = (creditRule[2] ?? creditRule[3]).trim();
+        return [`Credit rule: Maximum ${days} days for ${shop}.`];
+      }
+
+      return [];
+    });
   return facts.reduce<Memory[]>((memories, content, index) => {
     const found = memories.find((memory) => memory.content.toLowerCase() === content.toLowerCase());
     return found ? memories : [...memories, { id: `${now}-${index}`, content, updatedAt: now }];

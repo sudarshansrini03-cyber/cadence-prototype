@@ -299,7 +299,9 @@ export function Concierge({
   const [sidebar, setSidebar] = useState(false);
   const [renamingThreadId, setRenamingThreadId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
+  const [hoveredThreadId, setHoveredThreadId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [memoryVaultOpen, setMemoryVaultOpen] = useState(false);
   const [limitOpen, setLimitOpen] = useState(false);
   const [input, setInput] = useState("");
   const [vaultInput, setVaultInput] = useState("");
@@ -641,7 +643,6 @@ export function Concierge({
       }`;
       setConnection("Connection failed");
     }
-    if (settings.autoMemory) setMemories((old) => extractMemories(reply, old));
     setThreads((old) =>
       old.map((item) =>
         item.id === thread.id
@@ -660,7 +661,11 @@ export function Concierge({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent variant="workspace" aria-describedby="concierge-description">
+        <DialogContent
+          variant="workspace"
+          className="[&>button:last-child]:hidden"
+          aria-describedby="concierge-description"
+        >
           <DialogDescription id="concierge-description" className="sr-only">
             Cadence conversations, collection drafts, and business memory.
           </DialogDescription>
@@ -693,7 +698,13 @@ export function Concierge({
               <div className="thread-list">
                 {threads.length === 0 && <p className="empty-history">No conversations yet.</p>}
                 {threads.map((thread) => (
-                  <div className="thread-row" data-active={activeId === thread.id} key={thread.id}>
+                  <div
+                    className="thread-row group relative"
+                    data-active={activeId === thread.id}
+                    key={thread.id}
+                    onMouseEnter={() => setHoveredThreadId(thread.id)}
+                    onMouseLeave={() => setHoveredThreadId(null)}
+                  >
                     {renamingThreadId === thread.id ? (
                       <input
                         autoFocus
@@ -734,30 +745,39 @@ export function Concierge({
                         <span>{thread.title.trim() || "New conversation"}</span>
                       </Button>
                     )}
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-[26px] w-[26px] shrink-0"
-                      title={`Rename ${thread.title}`}
-                      aria-label={`Rename ${thread.title}`}
-                      disabled={pending || renamingThreadId === thread.id}
-                      onClick={() => startRename(thread)}
+                    <div
+                      className={`absolute right-0 top-0 flex opacity-0 pointer-events-none transition-opacity group-hover:opacity-100 group-hover:pointer-events-auto ${
+                        hoveredThreadId === thread.id || renamingThreadId === thread.id
+                          ? "opacity-100 pointer-events-auto"
+                          : ""
+                      }`}
                     >
-                      <Pencil />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      disabled={pending}
-                      size="icon"
-                      title={`Delete ${thread.title}`}
-                      aria-label={`Delete ${thread.title}`}
-                      onClick={() => {
-                        setThreads((old) => old.filter((item) => item.id !== thread.id));
-                        if (activeId === thread.id) setActiveId(null);
-                      }}
-                    >
-                      <Trash2 />
-                    </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-[26px] w-[26px] shrink-0"
+                        title={`Rename ${thread.title}`}
+                        aria-label={`Rename ${thread.title}`}
+                        disabled={pending || renamingThreadId === thread.id}
+                        onClick={() => startRename(thread)}
+                      >
+                        <Pencil />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        disabled={pending}
+                        size="icon"
+                        className="h-[26px] w-[26px] shrink-0"
+                        title={`Delete ${thread.title}`}
+                        aria-label={`Delete ${thread.title}`}
+                        onClick={() => {
+                          setThreads((old) => old.filter((item) => item.id !== thread.id));
+                          if (activeId === thread.id) setActiveId(null);
+                        }}
+                      >
+                        <Trash2 />
+                      </Button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -773,7 +793,7 @@ export function Concierge({
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent side="top" align="start" className="profile-menu">
-                  <DropdownMenuItem onSelect={() => setSettingsOpen(true)}>
+                  <DropdownMenuItem onSelect={() => setMemoryVaultOpen(true)}>
                     <BookOpen />
                     Open Memory Vault
                   </DropdownMenuItem>
@@ -810,6 +830,15 @@ export function Concierge({
               <span className="ml-auto text-[9px] text-muted-foreground" role="status">
                 {connection}
               </span>
+              <Button
+                variant="ghost"
+                size="icon"
+                title="Close Ask Cadence"
+                aria-label="Close Ask Cadence"
+                onClick={() => onOpenChange(false)}
+              >
+                <ChevronDown />
+              </Button>
             </header>
             {!active?.messages.length ? (
               <div className="ai-empty">
@@ -1121,84 +1150,110 @@ export function Concierge({
                 onChange={(event) => setSettings({ ...settings, autoMemory: event.target.checked })}
               />
             </label>
-            <div className="vault-head">
-              <h3>Memory Vault</h3>
-              <Button
-                variant="ghost"
-                disabled={!memories.length}
-                onClick={() => {
-                  if (window.confirm("Clear all saved business memories? This cannot be undone."))
-                    setMemories([]);
-                }}
-              >
-                <Trash2 />
-                Clear all
-              </Button>
-            </div>
-            <div className="vault-list">
-              {memories.length === 0 && <p className="vault-empty">No saved memories yet.</p>}
-              {memories.map((memory) => (
-                <div className="vault-entry field" key={memory.id}>
-                  <input
-                    aria-label="Business memory"
-                    value={memory.content}
-                    onChange={(event) =>
-                      setMemories((old) =>
-                        old.map((item) =>
-                          item.id === memory.id
-                            ? { ...item, content: event.target.value, updatedAt: Date.now() }
-                            : item,
-                        ),
-                      )
-                    }
-                  />
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    title="Delete memory"
-                    aria-label="Delete memory"
-                    onClick={() =>
-                      setMemories((old) => old.filter((item) => item.id !== memory.id))
-                    }
-                  >
-                    <Trash2 />
-                  </Button>
-                </div>
-              ))}
-            </div>
-            <form
-              className="vault-add field"
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (!vaultInput.trim()) return;
-                setMemories((old) => [
-                  ...old,
-                  { id: crypto.randomUUID(), content: vaultInput.trim(), updatedAt: Date.now() },
-                ]);
-                setVaultInput("");
+            <Button
+              variant="ghost"
+              className="justify-start text-destructive"
+              onClick={() => {
+                if (
+                  window.confirm(
+                    "Clear all saved conversations? This cannot be undone.",
+                  )
+                ) {
+                  setThreads([]);
+                  setActiveId(null);
+                  setSettingsOpen(false);
+                }
               }}
             >
-              <input
-                aria-label="New business memory"
-                placeholder="Add a business fact…"
-                value={vaultInput}
-                onChange={(event) => setVaultInput(event.target.value)}
-              />
-              <Button
-                size="icon"
-                aria-label="Add memory"
-                title="Add memory"
-                disabled={!vaultInput.trim()}
-              >
-                <Plus />
-              </Button>
-            </form>
-            <p className="modal-note">
-              No memory-count limit. Saved on this browser, subject to its storage capacity. Tone
-              and model preferences are included with every agent request.
-            </p>
+              <Trash2 />
+              Reset / Clear Saved Threads
+            </Button>
           </div>
           <Button variant="royal" onClick={() => setSettingsOpen(false)}>
+            Done
+          </Button>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={memoryVaultOpen} onOpenChange={setMemoryVaultOpen}>
+        <DialogContent className="max-h-[90svh] overflow-y-auto">
+          <DialogTitle>Memory Vault</DialogTitle>
+          <DialogDescription>Saved business facts and preferences.</DialogDescription>
+          <div className="vault-head">
+            <h3>Saved facts</h3>
+            <Button
+              variant="ghost"
+              disabled={!memories.length}
+              onClick={() => {
+                if (window.confirm("Clear all saved business memories? This cannot be undone."))
+                  setMemories([]);
+              }}
+            >
+              <Trash2 />
+              Clear all
+            </Button>
+          </div>
+          <div className="vault-list">
+            {memories.length === 0 && <p className="vault-empty">No saved memories yet.</p>}
+            {memories.map((memory) => (
+              <div className="vault-entry field" key={memory.id}>
+                <input
+                  aria-label="Business memory"
+                  value={memory.content}
+                  onChange={(event) =>
+                    setMemories((old) =>
+                      old.map((item) =>
+                        item.id === memory.id
+                          ? { ...item, content: event.target.value, updatedAt: Date.now() }
+                          : item,
+                      ),
+                    )
+                  }
+                />
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  title="Delete memory"
+                  aria-label="Delete memory"
+                  onClick={() =>
+                    setMemories((old) => old.filter((item) => item.id !== memory.id))
+                  }
+                >
+                  <Trash2 />
+                </Button>
+              </div>
+            ))}
+          </div>
+          <form
+            className="vault-add field"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!vaultInput.trim()) return;
+              setMemories((old) => [
+                ...old,
+                { id: crypto.randomUUID(), content: vaultInput.trim(), updatedAt: Date.now() },
+              ]);
+              setVaultInput("");
+            }}
+          >
+            <input
+              aria-label="New business memory"
+              placeholder="Add a business fact…"
+              value={vaultInput}
+              onChange={(event) => setVaultInput(event.target.value)}
+            />
+            <Button
+              size="icon"
+              aria-label="Add memory"
+              title="Add memory"
+              disabled={!vaultInput.trim()}
+            >
+              <Plus />
+            </Button>
+          </form>
+          <p className="modal-note">
+            Saved on this browser, subject to its storage capacity.
+          </p>
+          <Button variant="royal" onClick={() => setMemoryVaultOpen(false)}>
             Done
           </Button>
         </DialogContent>
