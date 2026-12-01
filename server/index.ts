@@ -15,18 +15,34 @@ const port = process.env.PORT || 3001;
 const viteOrigin = process.env.VITE_DEV_ORIGIN || 'http://localhost:5173';
 const groqApiKey = process.env.GROQ_API_KEY || '';
 const defaultModel = process.env.DEFAULT_MODEL || 'openai/gpt-oss-20b';
-const VISION_MODEL = 'meta-llama/llama-4-scout-17b-16e-instruct';
-const VISION_FALLBACK = 'meta-llama/llama-4-maverick-17b-128e-instruct';
 const TODAY = new Date().toISOString().slice(0, 10);
 const MODEL_MAP: Record<string, string> = {
   'gpt-oss-20b': 'openai/gpt-oss-20b',
   'gpt-oss-120b': 'openai/gpt-oss-120b',
-  'qwen3.8-27b': VISION_MODEL,
+  'qwen3.8-27b': defaultModel,
 };
 const VALID_MODELS = Object.keys(MODEL_MAP);
 const resolveGroqModel = (selected: string) => MODEL_MAP[selected] ?? selected;
 
 const groq = groqApiKey ? new Groq({ apiKey: groqApiKey }) : null;
+let visionModelCache: { expiresAt: number; candidates: string[] } | null = null;
+
+async function getVisionModelCandidates(): Promise<string[]> {
+  if (visionModelCache && visionModelCache.expiresAt > Date.now()) {
+    if (!visionModelCache.candidates.length) {
+      throw new Error('Groq returned no vision-capable models.');
+    }
+    return visionModelCache.candidates;
+  }
+
+  const { data } = await groq!.models.list();
+  const candidates = data
+    .map((model) => model.id)
+    .filter((id) => /vl|vision|scout|maverick|pixtral|llava/i.test(id));
+  visionModelCache = { candidates, expiresAt: Date.now() + 10 * 60 * 1000 };
+  if (!candidates.length) throw new Error('Groq returned no vision-capable models.');
+  return candidates;
+}
 
 // In dev, non-/api requests hitting this port (e.g. from the preview panel) are
 // forwarded to the Vite dev server so the frontend renders instead of "Cannot GET /".
@@ -426,7 +442,7 @@ app.post('/api/cadence/agent', async (req, res) => {
   }
 
   try {
-    const candidates = image ? [VISION_MODEL, VISION_FALLBACK] : [groqModel];
+    const candidates = image ? await getVisionModelCandidates() : [groqModel];
     let parsed: any;
     let lastErr: any;
     for (const candidate of candidates) {
@@ -506,6 +522,15 @@ app.post('/api/cadence/agent', async (req, res) => {
     });
   } catch (err: any) {
     console.error('Cadence Agent API Error:', err);
+    if (image) {
+      const errorMessage =
+        typeof err?.message === 'string' ? err.message : String(err || 'Groq vision request failed.');
+      return res.status(200).json({
+        success: true,
+        offline: true,
+        reply: `Vision error: ${errorMessage}`,
+      });
+    }
     res.status(500).json({ error: err.message || 'Cadence agent failed' });
   }
 });

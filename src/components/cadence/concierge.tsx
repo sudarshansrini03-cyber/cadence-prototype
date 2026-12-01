@@ -184,15 +184,32 @@ export function Concierge({
   }, []);
   useEffect(() => {
     if (!hydrated) return;
-    try {
-      localStorage.setItem("cadence-threads", JSON.stringify(threads));
-      localStorage.setItem("cadence-memory", JSON.stringify(memories));
-      localStorage.setItem("cadence-settings", JSON.stringify(settings));
-      setStorageError("");
-    } catch {
-      setStorageError(
-        "Browser storage is full or unavailable. Your latest changes have not been saved.",
-      );
+    const storedThreads = threads.map((thread) => ({
+      ...thread,
+      messages: thread.messages.map((message) => {
+        const storedMessage = { ...message };
+        delete storedMessage.image;
+        return storedMessage;
+      }),
+    }));
+    let threadsToPersist = storedThreads;
+    while (true) {
+      try {
+        localStorage.setItem("cadence-threads", JSON.stringify(threadsToPersist));
+        localStorage.setItem("cadence-memory", JSON.stringify(memories));
+        localStorage.setItem("cadence-settings", JSON.stringify(settings));
+        setStorageError("");
+        if (threadsToPersist.length < storedThreads.length) setThreads(threadsToPersist);
+        break;
+      } catch {
+        if (!threadsToPersist.length) {
+          setStorageError(
+            "Browser storage is unavailable. Your latest changes have not been saved.",
+          );
+          break;
+        }
+        threadsToPersist = threadsToPersist.slice(0, -1);
+      }
     }
   }, [threads, memories, settings, hydrated]);
   useEffect(() => {
