@@ -406,6 +406,8 @@ app.post('/api/cadence/agent', async (req, res) => {
   const messages: { role: 'system' | 'user' | 'assistant'; content: string | any[] }[] = [
     { role: 'system', content: systemPrompt },
   ];
+  const visionSystem =
+    'You are Cadence Vision, an intelligent visual assistant for ABC Distributors. Describe any uploaded photo, object, or document clearly and accurately first. If the image is a receipt, invoice, UPI screenshot, or ledger, extract the shop name, invoice number, rupee amount, UTR reference, and payment status. Do not invent details; say when something is unreadable.';
 
   // Add multi-turn conversation history (compact: just the text exchanges)
   if (Array.isArray(history)) {
@@ -437,19 +439,40 @@ app.post('/api/cadence/agent', async (req, res) => {
     let parsed: any;
     let lastErr: any;
     for (const candidate of candidates) {
+      const requestMessages = image
+        ? [
+            { role: 'system', content: visionSystem },
+            ...messages.filter((message) => message.role !== 'system'),
+          ]
+        : messages;
       const attemptMessages =
         candidate === 'openai/gpt-oss-20b' && image
-          ? messages.map((m) => (typeof m.content === 'string' ? m : { ...m, content: turnText }))
-          : messages;
+          ? requestMessages.map((m) =>
+              typeof m.content === 'string' ? m : { ...m, content: turnText },
+            )
+          : requestMessages;
       try {
         const completion = await groq!.chat.completions.create({
           model: candidate,
           messages: attemptMessages as any,
           temperature: 0.25,
           max_tokens: 1200,
-          response_format: { type: 'json_object' },
+          ...(!image ? { response_format: { type: 'json_object' } } : {}),
         } as any);
-        parsed = JSON.parse(completion.choices[0]?.message?.content || '{}');
+        const content = completion.choices[0]?.message?.content;
+        if (image) {
+          const reply = typeof content === 'string' ? content.trim() : '';
+          if (!reply) throw new Error('Vision model returned an empty response');
+          return res.json({
+            success: true,
+            offline: false,
+            reply,
+            actions: [],
+            model: useModel,
+            durationMs: Date.now() - startTime,
+          });
+        }
+        parsed = JSON.parse(content || '{}');
         break;
       } catch (callErr: any) {
         lastErr = callErr;

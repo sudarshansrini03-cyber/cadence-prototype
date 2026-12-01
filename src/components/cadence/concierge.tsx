@@ -167,6 +167,15 @@ export function Concierge({
     if (file) readFile(file);
     event.target.value = "";
   }
+  function searchGoogle() {
+    const query = googleQuery.trim();
+    if (query)
+      window.open(
+        `https://www.google.com/search?q=${encodeURIComponent(query)}`,
+        "_blank",
+        "noopener,noreferrer",
+      );
+  }
   function runActions(actions: AgentAction[]) {
     for (const action of actions) {
       const payload = (action.payload ?? {}) as Record<string, unknown>;
@@ -512,20 +521,7 @@ export function Concierge({
                   onChange={onPickFile}
                 />
                 {googleOpen && (
-                  <form
-                    className="google-search"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      const query = googleQuery.trim();
-                      if (query)
-                        window.open(
-                          `https://www.google.com/search?q=${encodeURIComponent(query)}`,
-                          "_blank",
-                          "noopener,noreferrer",
-                        );
-                    }}
-                  >
+                  <div className="google-search">
                     <Search aria-hidden="true" />
                     <input
                       autoFocus
@@ -534,6 +530,11 @@ export function Concierge({
                       value={googleQuery}
                       onChange={(event) => setGoogleQuery(event.target.value)}
                       onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          searchGoogle();
+                        }
                         if (event.key === "Escape") {
                           event.stopPropagation();
                           setGoogleOpen(false);
@@ -542,10 +543,11 @@ export function Concierge({
                       }}
                     />
                     <Button
-                      type="submit"
                       variant="ghost"
                       title="Search Google"
                       aria-label="Search Google"
+                      type="button"
+                      onClick={searchGoogle}
                     >
                       Search
                       <ArrowUpRight />
@@ -562,7 +564,7 @@ export function Concierge({
                     >
                       <X />
                     </Button>
-                  </form>
+                  </div>
                 )}
                 <div className="composer-controls">
                   <DropdownMenu>
