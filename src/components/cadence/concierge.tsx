@@ -70,10 +70,19 @@ type Attachment = {
   id: string;
   fileId: string;
   name: string;
+  sourceFile: File;
+  pageNumber?: number;
   dataUrl: string;
   thumbnail: string;
 };
+type ImageCompression = { maxDimension: number; quality: number };
 const MAX_IMAGE_DATA_URL_LENGTH = 300 * 1024;
+
+function imageCompressionForCount(count: number): ImageCompression {
+  if (count <= 1) return { maxDimension: 896, quality: 0.78 };
+  if (count <= 3) return { maxDimension: 576, quality: 0.72 };
+  return { maxDimension: 448, quality: 0.68 };
+}
 
 function readBlobAsDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -98,7 +107,10 @@ async function canvasToDataUrl(canvas: HTMLCanvasElement, quality: number): Prom
   return readBlobAsDataUrl(blob);
 }
 
-async function compressImage(file: File): Promise<{ image: string; thumbnail: string }> {
+async function compressImage(
+  file: File,
+  { maxDimension, quality: initialQuality }: ImageCompression,
+): Promise<{ image: string; thumbnail: string }> {
   const image = new Image();
   const imageUrl = URL.createObjectURL(file);
   try {
@@ -108,8 +120,8 @@ async function compressImage(file: File): Promise<{ image: string; thumbnail: st
       image.src = imageUrl;
     });
 
-    let scale = Math.min(1, 1024 / image.naturalWidth, 1024 / image.naturalHeight);
-    let quality = 0.8;
+    let scale = Math.min(1, maxDimension / image.naturalWidth, maxDimension / image.naturalHeight);
+    let quality = initialQuality;
     const canvas = document.createElement("canvas");
     const context = canvas.getContext("2d");
     if (!context) throw new Error("Image compression is unavailable in this browser.");
@@ -139,7 +151,7 @@ async function compressImage(file: File): Promise<{ image: string; thumbnail: st
           0.1,
           Math.min(0.85, 0.9 * Math.sqrt(MAX_IMAGE_DATA_URL_LENGTH / dataUrl.length)),
         );
-        quality = 0.8;
+        quality = initialQuality;
       }
     }
 
@@ -149,14 +161,20 @@ async function compressImage(file: File): Promise<{ image: string; thumbnail: st
   }
 }
 
-async function renderPdf(file: File, fileId: string): Promise<Attachment[]> {
+async function renderPdf(
+  file: File,
+  fileId: string,
+  compression: ImageCompression,
+  selectedPages = Array.from({ length: 5 }, (_, index) => index + 1),
+): Promise<Attachment[]> {
   const pdf = await getDocument({ data: await file.arrayBuffer() }).promise;
   const attachments: Attachment[] = [];
   try {
-    for (let pageNumber = 1; pageNumber <= Math.min(pdf.numPages, 5); pageNumber += 1) {
+    for (const pageNumber of selectedPages.filter((number) => number <= pdf.numPages)) {
       const page = await pdf.getPage(pageNumber);
       const baseViewport = page.getViewport({ scale: 1 });
-      const scale = 1024 / Math.max(baseViewport.width, baseViewport.height);
+      const scale =
+        compression.maxDimension / Math.max(baseViewport.width, baseViewport.height);
       const viewport = page.getViewport({ scale });
       const canvas = document.createElement("canvas");
       canvas.width = Math.ceil(viewport.width);
@@ -164,7 +182,7 @@ async function renderPdf(file: File, fileId: string): Promise<Attachment[]> {
       const context = canvas.getContext("2d");
       if (!context) throw new Error("PDF rendering is unavailable in this browser.");
       await page.render({ canvasContext: context, viewport }).promise;
-      const dataUrl = await canvasToDataUrl(canvas, 0.82);
+      const dataUrl = await canvasToDataUrl(canvas, compression.quality);
 
       const thumbnailScale = Math.min(1, 180 / Math.max(canvas.width, canvas.height));
       const thumbnailCanvas = document.createElement("canvas");
@@ -184,6 +202,8 @@ async function renderPdf(file: File, fileId: string): Promise<Attachment[]> {
         id: crypto.randomUUID(),
         fileId,
         name: `${file.name} · page ${pageNumber}`,
+        sourceFile: file,
+        pageNumber,
         dataUrl,
         thumbnail,
       });
@@ -196,6 +216,51 @@ async function renderPdf(file: File, fileId: string): Promise<Attachment[]> {
     await pdf.destroy();
   }
   return attachments;
+}
+
+async function getAttachmentCount(file: File): Promise<number> {
+  if (file.type.startsWith("image/")) return 1;
+  if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
+    throw new Error("Choose an image or PDF file.");
+  }
+  const pdf = await getDocument({ data: await file.arrayBuffer() }).promise;
+  try {
+    return Math.min(pdf.numPages, 5);
+  } finally {
+    await pdf.destroy();
+  }
+}
+
+async function reprocessAttachments(
+  attachments: Attachment[],
+  compression: ImageCompression,
+): Promise<Attachment[]> {
+  const groups = new Map<string, Attachment[]>();
+  for (const attachment of attachments) {
+    groups.set(attachment.fileId, [...(groups.get(attachment.fileId) ?? []), attachment]);
+  }
+  const reprocessed: Attachment[] = [];
+  for (const group of groups.values()) {
+    const first = group[0];
+    if (first.pageNumber !== undefined) {
+      const pages = await renderPdf(
+        first.sourceFile,
+        first.fileId,
+        compression,
+        group.map((attachment) => attachment.pageNumber ?? 1),
+      );
+      reprocessed.push(
+        ...pages.map((page) => ({
+          ...page,
+          id: group.find((attachment) => attachment.pageNumber === page.pageNumber)?.id ?? page.id,
+        })),
+      );
+    } else {
+      const { image, thumbnail } = await compressImage(first.sourceFile, compression);
+      reprocessed.push({ ...first, dataUrl: image, thumbnail });
+    }
+  }
+  return reprocessed;
 }
 
 type Props = {
@@ -310,13 +375,24 @@ export function Concierge({
     setAttachments([]);
     if (window.innerWidth < 640) setSidebar(false);
   }
-  async function readFile(file: File, fileId: string): Promise<Attachment[]> {
+  async function readFile(
+    file: File,
+    fileId: string,
+    compression: ImageCompression,
+  ): Promise<Attachment[]> {
     if (file.type.startsWith("image/")) {
-      const { image, thumbnail } = await compressImage(file);
-      return [{ id: crypto.randomUUID(), fileId, name: file.name, dataUrl: image, thumbnail }];
+      const { image, thumbnail } = await compressImage(file, compression);
+      return [{
+        id: crypto.randomUUID(),
+        fileId,
+        name: file.name,
+        sourceFile: file,
+        dataUrl: image,
+        thumbnail,
+      }];
     }
     if (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")) {
-      return renderPdf(file, fileId);
+      return renderPdf(file, fileId, compression);
     }
     throw new Error("Choose an image or PDF file.");
   }
@@ -336,10 +412,38 @@ export function Concierge({
       return;
     }
 
-    const loadedAttachments: Attachment[] = [];
+    const preparedFiles: Array<{ file: File; fileId: string; count: number }> = [];
     for (const file of acceptedFiles) {
       try {
-        loadedAttachments.push(...(await readFile(file, crypto.randomUUID())));
+        preparedFiles.push({
+          file,
+          fileId: crypto.randomUUID(),
+          count: await getAttachmentCount(file),
+        });
+      } catch (error) {
+        errors.push(
+          `${file.name}: ${
+            error instanceof Error ? error.message : "The selected file could not be attached."
+          }`,
+        );
+      }
+    }
+    const compression = imageCompressionForCount(
+      attachments.length + preparedFiles.reduce((count, item) => count + item.count, 0),
+    );
+    let resizedExisting: Attachment[];
+    try {
+      resizedExisting = await reprocessAttachments(attachments, compression);
+    } catch (error) {
+      setUploadError(
+        error instanceof Error ? error.message : "The existing attachments could not be resized.",
+      );
+      return;
+    }
+    const loadedAttachments: Attachment[] = [];
+    for (const { file, fileId } of preparedFiles) {
+      try {
+        loadedAttachments.push(...(await readFile(file, fileId, compression)));
       } catch (error) {
         errors.push(
           `${file.name}: ${
@@ -349,10 +453,24 @@ export function Concierge({
       }
     }
     if (loadedAttachments.length) {
-      setAttachments((current) => [...current, ...loadedAttachments]);
+      setAttachments([...resizedExisting, ...loadedAttachments]);
       setModel(MODEL_LABEL["qwen3.8-27b"]);
+    } else if (resizedExisting.length !== attachments.length) {
+      setAttachments(resizedExisting);
     }
     setUploadError(errors.join(" "));
+  }
+  async function removeAttachment(id: string) {
+    const remaining = attachments.filter((attachment) => attachment.id !== id);
+    try {
+      setAttachments(
+        await reprocessAttachments(remaining, imageCompressionForCount(remaining.length)),
+      );
+    } catch (error) {
+      setUploadError(
+        error instanceof Error ? error.message : "The remaining attachments could not be resized.",
+      );
+    }
   }
   function searchGoogle() {
     const query = googleQuery.trim();
@@ -750,11 +868,7 @@ export function Concierge({
                           title={`Remove ${attachment.name}`}
                           aria-label={`Remove ${attachment.name}`}
                           type="button"
-                          onClick={() =>
-                            setAttachments((current) =>
-                              current.filter((item) => item.id !== attachment.id),
-                            )
-                          }
+                          onClick={() => removeAttachment(attachment.id)}
                         >
                           <X />
                         </Button>
