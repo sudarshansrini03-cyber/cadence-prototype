@@ -6,7 +6,9 @@ export type Message = {
   role: "user" | "assistant";
   content: string;
   image?: string;
+  images?: string[];
   thumbnail?: string;
+  thumbnails?: string[];
   hasImage?: boolean;
 };
 export type Thread = { id: string; title: string; messages: Message[]; createdAt: number };

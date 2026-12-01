@@ -3,7 +3,8 @@ import type { Message } from "./cadence";
 export type AgentRequest = {
   message: string;
   image?: string | null;
-  history: Array<Pick<Message, "role" | "content">>;
+  images?: string[];
+  history: Array<Pick<Message, "role" | "content"> & Pick<Message, "image" | "images">>;
   memory: string[];
   model: string;
   appContext: Record<string, unknown>;
@@ -24,7 +25,11 @@ export async function askAgent(request: AgentRequest): Promise<AgentResponse> {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       credentials: "same-origin",
-      body: JSON.stringify({ ...request, image: request.image ?? null }),
+      body: JSON.stringify({
+        ...request,
+        image: request.image ?? request.images?.[0] ?? null,
+        images: request.images?.length ? request.images : request.image ? [request.image] : [],
+      }),
       signal: controller.signal,
     });
     if (!response.ok) throw new Error("Agent unavailable");

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { GlobalWorkerOptions, getDocument } from "pdfjs-dist";
+import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import {
   ArrowUp,
   ArrowUpRight,
@@ -48,6 +50,8 @@ import {
 import { Emblem } from "./emblem";
 import { askAgent, type AgentAction } from "@/lib/cadence-agent";
 
+GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+
 const MODELS = [
   { id: "gpt-oss-20b", label: "Fast · gpt-oss-20b", subtitle: "Fast · Default" },
   { id: "gpt-oss-120b", label: "Deep · gpt-oss-120b", subtitle: "Reasoning" },
@@ -62,7 +66,13 @@ const LANG_MAP: Record<string, Language> = {
   ta: "தமிழ்",
   ml: "മലയാളം",
 };
-type Attachment = { name: string; dataUrl: string; thumbnail?: string };
+type Attachment = {
+  id: string;
+  fileId: string;
+  name: string;
+  dataUrl: string;
+  thumbnail: string;
+};
 const MAX_IMAGE_DATA_URL_LENGTH = 300 * 1024;
 
 function readBlobAsDataUrl(blob: Blob): Promise<string> {
@@ -139,6 +149,55 @@ async function compressImage(file: File): Promise<{ image: string; thumbnail: st
   }
 }
 
+async function renderPdf(file: File, fileId: string): Promise<Attachment[]> {
+  const pdf = await getDocument({ data: await file.arrayBuffer() }).promise;
+  const attachments: Attachment[] = [];
+  try {
+    for (let pageNumber = 1; pageNumber <= Math.min(pdf.numPages, 5); pageNumber += 1) {
+      const page = await pdf.getPage(pageNumber);
+      const baseViewport = page.getViewport({ scale: 1 });
+      const scale = 1024 / Math.max(baseViewport.width, baseViewport.height);
+      const viewport = page.getViewport({ scale });
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.ceil(viewport.width);
+      canvas.height = Math.ceil(viewport.height);
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("PDF rendering is unavailable in this browser.");
+      await page.render({ canvasContext: context, viewport }).promise;
+      const dataUrl = await canvasToDataUrl(canvas, 0.82);
+
+      const thumbnailScale = Math.min(1, 180 / Math.max(canvas.width, canvas.height));
+      const thumbnailCanvas = document.createElement("canvas");
+      thumbnailCanvas.width = Math.max(1, Math.round(canvas.width * thumbnailScale));
+      thumbnailCanvas.height = Math.max(1, Math.round(canvas.height * thumbnailScale));
+      const thumbnailContext = thumbnailCanvas.getContext("2d");
+      if (!thumbnailContext) throw new Error("PDF preview is unavailable in this browser.");
+      thumbnailContext.drawImage(
+        canvas,
+        0,
+        0,
+        thumbnailCanvas.width,
+        thumbnailCanvas.height,
+      );
+      const thumbnail = await canvasToDataUrl(thumbnailCanvas, 0.65);
+      attachments.push({
+        id: crypto.randomUUID(),
+        fileId,
+        name: `${file.name} · page ${pageNumber}`,
+        dataUrl,
+        thumbnail,
+      });
+      canvas.width = 0;
+      canvas.height = 0;
+      thumbnailCanvas.width = 0;
+      thumbnailCanvas.height = 0;
+    }
+  } finally {
+    await pdf.destroy();
+  }
+  return attachments;
+}
+
 type Props = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -176,7 +235,7 @@ export function Concierge({
   const [input, setInput] = useState("");
   const [vaultInput, setVaultInput] = useState("");
   const [model, setModel] = useState<string>(MODEL_LABEL["gpt-oss-20b"]);
-  const [attachment, setAttachment] = useState<Attachment | null>(null);
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [googleOpen, setGoogleOpen] = useState(false);
   const [googleQuery, setGoogleQuery] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
@@ -204,6 +263,7 @@ export function Concierge({
       messages: thread.messages.map((message) => {
         const storedMessage = { ...message };
         delete storedMessage.image;
+        delete storedMessage.images;
         return storedMessage;
       }),
     }));
@@ -247,32 +307,52 @@ export function Concierge({
     setThreads((old) => addThread(old, thread));
     setActiveId(thread.id);
     setInput("");
+    setAttachments([]);
     if (window.innerWidth < 640) setSidebar(false);
   }
-  async function readFile(file: File) {
-    setUploadError("");
-    try {
-      const attachment = file.type.startsWith("image/")
-        ? await compressImage(file)
-        : { image: await readBlobAsDataUrl(file) };
-      setAttachment({
-        name: file.name,
-        dataUrl: attachment.image,
-        ...("thumbnail" in attachment ? { thumbnail: attachment.thumbnail } : {}),
-      });
-      if (file.type.startsWith("image/")) {
-        setModel(MODEL_LABEL["qwen3.8-27b"]);
-      }
-    } catch (error) {
-      setUploadError(
-        error instanceof Error ? error.message : "The selected file could not be attached.",
-      );
+  async function readFile(file: File, fileId: string): Promise<Attachment[]> {
+    if (file.type.startsWith("image/")) {
+      const { image, thumbnail } = await compressImage(file);
+      return [{ id: crypto.randomUUID(), fileId, name: file.name, dataUrl: image, thumbnail }];
     }
+    if (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")) {
+      return renderPdf(file, fileId);
+    }
+    throw new Error("Choose an image or PDF file.");
   }
-  function onPickFile(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    if (file) readFile(file);
-    event.target.value = "";
+  async function onPickFile(event: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.currentTarget.files ?? []);
+    event.currentTarget.value = "";
+    setUploadError("");
+    const existingFileIds = new Set(attachments.map((attachment) => attachment.fileId));
+    const remaining = Math.max(0, 5 - existingFileIds.size);
+    const acceptedFiles = files.slice(0, remaining);
+    const errors: string[] = [];
+    if (files.length > acceptedFiles.length) {
+      errors.push("A message can include up to 5 files.");
+    }
+    if (!acceptedFiles.length) {
+      setUploadError(errors.join(" "));
+      return;
+    }
+
+    const loadedAttachments: Attachment[] = [];
+    for (const file of acceptedFiles) {
+      try {
+        loadedAttachments.push(...(await readFile(file, crypto.randomUUID())));
+      } catch (error) {
+        errors.push(
+          `${file.name}: ${
+            error instanceof Error ? error.message : "The selected file could not be attached."
+          }`,
+        );
+      }
+    }
+    if (loadedAttachments.length) {
+      setAttachments((current) => [...current, ...loadedAttachments]);
+      setModel(MODEL_LABEL["qwen3.8-27b"]);
+    }
+    setUploadError(errors.join(" "));
   }
   function searchGoogle() {
     const query = googleQuery.trim();
@@ -333,28 +413,35 @@ export function Concierge({
   }
   async function send(text = input) {
     const content = text.trim();
-    if ((!content && !attachment) || !hydrated || pending) return;
+    if ((!content && !attachments.length) || !hydrated || pending) return;
+    const attachmentNames = [...new Set(attachments.map((attachment) => attachment.name))];
     const thread: Thread = active ?? {
       id: crypto.randomUUID(),
-      title: (content || attachment?.name || "New conversation").slice(0, 38),
+      title: (content || attachmentNames[0] || "New conversation").slice(0, 38),
       messages: [],
       createdAt: Date.now(),
     };
     const context = settings.autoMemory ? extractMemories(content, memories) : memories;
     if (settings.autoMemory) setMemories(context);
-    const imageDataUrl = attachment?.dataUrl ?? null;
+    const imageDataUrls = attachments.map((attachment) => attachment.dataUrl);
+    const recentHistory = thread.messages.slice(-8);
+    const mostRecentMedia = [...recentHistory]
+      .reverse()
+      .find((message) => message.images?.length || message.image);
     const updated: Thread = {
       ...thread,
-      title: thread.messages.length ? thread.title : (content || attachment?.name || "New conversation").slice(0, 38),
+      title: thread.messages.length
+        ? thread.title
+        : (content || attachmentNames[0] || "New conversation").slice(0, 38),
       messages: [
         ...thread.messages,
         {
           id: crypto.randomUUID(),
           role: "user",
-          content: content || `Analyzed screenshot: ${attachment?.name}`,
-          image: imageDataUrl ?? undefined,
-          thumbnail: attachment?.thumbnail,
-          hasImage: Boolean(attachment?.thumbnail),
+          content: content || `Analyzed attachment: ${attachmentNames.join(", ")}`,
+          images: imageDataUrls,
+          thumbnails: attachments.map((attachment) => attachment.thumbnail),
+          hasImage: Boolean(attachments.length),
         },
       ],
     };
@@ -366,7 +453,7 @@ export function Concierge({
     setActiveId(thread.id);
     setInput("");
     setSidebar(false);
-    setAttachment(null);
+    setAttachments([]);
     setPending(true);
     setConnection("Connecting…");
     setSuggestedActions([]);
@@ -374,10 +461,17 @@ export function Concierge({
     try {
       const result = await askAgent({
         message: content,
-        image: imageDataUrl,
-        history: thread.messages.map(({ role, content: previousContent }) => ({
-          role,
-          content: previousContent,
+        images: imageDataUrls,
+        history: recentHistory.map((message) => ({
+          role: message.role,
+          content: message.content,
+          ...(imageDataUrls.length === 0 && message === mostRecentMedia
+            ? message.images?.length
+              ? { images: message.images }
+              : message.image
+                ? { image: message.image }
+                : {}
+            : {}),
         })),
         memory: context.map((memory) => memory.content),
         model: model.startsWith("Deep") ? "gpt-oss-120b" : model.startsWith("Vision") ? "qwen3.8-27b" : "gpt-oss-20b",
@@ -400,8 +494,8 @@ export function Concierge({
       }
     } catch {
       reply = `I could not reach the Cadence service just now. ${
-        imageDataUrl
-          ? "Your screenshot did not go through — please try again in a moment."
+        imageDataUrls.length
+          ? "Your image or PDF pages did not go through — please try again in a moment."
           : "Your message is saved in this thread; please try again in a moment."
       }`;
       setConnection("Connection failed");
@@ -567,14 +661,32 @@ export function Concierge({
                         Cadence
                       </div>
                     )}
-                    {(message.image || message.thumbnail) && (
-                      <img
-                        className="chat-image"
-                        src={message.image || message.thumbnail}
-                        alt="Attached screenshot"
-                      />
+                    {(message.thumbnails?.length || message.thumbnail || message.image) && (
+                      <div className="mb-2 grid max-w-full grid-cols-2 gap-2 sm:grid-cols-3">
+                        {(message.thumbnails?.length
+                          ? message.thumbnails
+                          : [message.thumbnail || message.image!]
+                        ).map((thumbnail, index) => (
+                          <img
+                            className="chat-image"
+                            style={{
+                              width: "100%",
+                              maxWidth: "100%",
+                              maxHeight: "180px",
+                              marginBottom: 0,
+                            }}
+                            src={thumbnail}
+                            alt={`Attached image ${index + 1}`}
+                            key={`${message.id}-image-${index}`}
+                          />
+                        ))}
+                      </div>
                     )}
-                    {message.hasImage && !message.image && !message.thumbnail && (
+                    {message.hasImage &&
+                      !message.image &&
+                      !message.images?.length &&
+                      !message.thumbnail &&
+                      !message.thumbnails?.length && (
                       <span className="inline-flex items-center gap-1 rounded-full bg-muted px-3 py-1 text-xs text-muted-foreground">
                         📷 Image attachment
                       </span>
@@ -621,9 +733,42 @@ export function Concierge({
                   send();
                 }}
               >
+                {attachments.length > 0 && (
+                  <div className="mb-3 flex max-w-full gap-2 overflow-x-auto pb-1">
+                    {attachments.map((attachment) => (
+                      <div className="relative h-16 w-16 shrink-0" key={attachment.id}>
+                        <img
+                          className="h-full w-full rounded-md border object-cover"
+                          src={attachment.thumbnail}
+                          alt={attachment.name}
+                          title={attachment.name}
+                        />
+                        <Button
+                          className="absolute -right-1 -top-1 h-6 w-6 rounded-full"
+                          variant="ghost"
+                          size="icon"
+                          title={`Remove ${attachment.name}`}
+                          aria-label={`Remove ${attachment.name}`}
+                          type="button"
+                          onClick={() =>
+                            setAttachments((current) =>
+                              current.filter((item) => item.id !== attachment.id),
+                            )
+                          }
+                        >
+                          <X />
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                )}
                 <textarea
                   aria-label="Ask Cadence"
-                  placeholder={attachment ? `Ask about ${attachment.name}…` : "Ask Cadence..."}
+                  placeholder={
+                    attachments.length
+                      ? `Ask about ${attachments.length} attachment${attachments.length === 1 ? "" : "s"}…`
+                      : "Ask Cadence..."
+                  }
                   value={input}
                   onChange={(event) => setInput(event.target.value)}
                   onKeyDown={(event) => {
@@ -637,26 +782,11 @@ export function Concierge({
                     }
                   }}
                 />
-                {attachment && (
-                  <div className="attachment-preview">
-                    <img src={attachment.dataUrl} alt={attachment.name} />
-                    <span>{attachment.name}</span>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      title="Remove attachment"
-                      aria-label="Remove attachment"
-                      type="button"
-                      onClick={() => setAttachment(null)}
-                    >
-                      <X />
-                    </Button>
-                  </div>
-                )}
                 <input
                   ref={fileInput}
                   type="file"
-                  accept="image/*,.pdf,.csv"
+                  accept="image/*,application/pdf"
+                  multiple
                   className="sr-only"
                   aria-hidden="true"
                   onChange={onPickFile}
@@ -758,7 +888,7 @@ export function Concierge({
                     size="icon"
                     aria-label="Send message"
                     title="Send message"
-                    disabled={!input.trim() || !hydrated || pending}
+                    disabled={(!input.trim() && !attachments.length) || !hydrated || pending}
                   >
                     <ArrowUp />
                   </Button>

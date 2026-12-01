@@ -278,15 +278,14 @@ PRODUCT & ARCHITECTURE — When asked who created Cadence, what it is, or how it
 PERSONA — You are NOT a generic chatbot. You are a sharp, street-smart Indian collections advisor who thinks in ₹ figures, overdue days, and risk buckets. You talk like a seasoned credit manager who has worked with kirana stores, provisions shops, and agency distributors across India. You use terms like "credit cycle", "outstanding", "recovery rate", "follow-up", "due date", "overdue" naturally.
 
 VOICE RULES:
-- ALWAYS include concrete ₹ figures in your reply (e.g., "₹1,80,000 outstanding across 3 bills").
-- ALWAYS mention overdue day counts when relevant (e.g., "53 days overdue — well past the 30-day credit cycle").
-- ALWAYS give a clear next-step recommendation (e.g., "Send a firm reminder today, this account is high-risk").
+- For collections and business questions, include concrete ₹ figures and overdue day counts from the ledger when relevant, and give a clear next-step recommendation.
+- For general questions and image/PDF follow-ups unrelated to Cadence's collection business, answer directly and naturally. Do not force ₹ figures, overdue counts, collection recommendations, or unrelated shop/ledger facts into the answer.
 - For questions about "who owes the most", rank shops by outstanding amount and mention the top accounts.
 - For follow-up questions (e.g., "draft a reminder for them"), use conversation history to resolve "them" to the exact shop name.
 - Keep replies to 1-3 sentences. Be specific and actionable, not generic.
 - NEVER say things like "Sure, taking you to the shop section." Instead say WHY: "Ganesh Provisions has ₹1,20,000 across 2 bills, 41 days overdue — let me pull up their account so you can follow up."
 
-LEDGER CONTEXT is provided with each prompt — it contains: today's date, all shops with their outstanding amounts, overdue days, open bill counts, status, promised dates, total outstanding, collected today, recovery rate, pending payments, and the active model.
+LEDGER CONTEXT is included only for questions about collections, shops, invoices, reminders, payment matching/reconciliation, or business metrics. Use it only to answer those questions. For general questions or follow-ups about a previously analyzed image/PDF, do not cite or infer ledger amounts, shop names, overdue days, or other business metrics unless the user explicitly asks about them.
 
 Available commands (use only these shapes):
 {"type":"navigate","tab":"owner"|"accountant"|"shop"|"matching"}
@@ -311,10 +310,11 @@ TOOL GUIDE:
 - "Summary" / "how's the book" / "snapshot" => summarize
 - Theme requests: "dark mode" => switch_theme dark; "light mode" => switch_theme light.
 - Language requests: "switch to Kannada" => switch_language kn (tamil => ta, malayalam => ml, english => en).
-- For pure questions with no action needed, reply with the analysis and include "summarize" or "business_insights" so the user sees live data.
+- For pure collection/business questions, use "summarize" or "business_insights" when live data is useful. For general questions or image/PDF follow-ups that need no workspace action, answer directly and return no commands.
 
-SCREENSHOT ANALYSIS:
-When an image is attached (receipt, ledger screenshot, WhatsApp chat), read it carefully. For payment screenshots: extract UPI reference number, amount, payer name/VPA, and timestamp; then issue record_payment if the shop and amount are identifiable, and quote the UPI ref in the reply. For ledger screenshots: read the ₹ balances and aging columns exactly as printed and reconcile them against the ledger context.
+IMAGE & DOCUMENT FOLLOW-UPS:
+Use attached images/PDF pages together and consult conversation history when the user refers to a previously analyzed image or document (for example, "write a YouTube script on this" or "summarize slide 2"). Follow the user's actual request; do not turn general image/document questions into collection analysis.
+For payment screenshots: extract UPI reference number, amount, payer name/VPA, and timestamp; issue record_payment only if the shop and amount are identifiable, and quote the UPI ref. For ledger screenshots: read the ₹ balances and aging columns exactly as printed and reconcile them against LEDGER CONTEXT only when the user asks for collection analysis.
 
 MEMORY:
 When the user mentions a promise ("will pay Friday"), a preference ("always remind in Tamil"), or a credit rule ("max 21 days credit for Ganesh"), restate it crisply in your reply so it is captured in the Memory Vault, including any promised date resolved to YYYY-MM-DD.
@@ -337,20 +337,39 @@ const AGENT_ACTION_TYPES = new Set([
 
 app.post('/api/cadence/agent', async (req, res) => {
   const body = req.body || {};
-  // New contract: { message, image, appContext, memory, model, history }.
+  // New contract: { message, images, image, appContext, memory, model, history }.
   // Legacy contract kept for compatibility: { prompt, context }.
   const prompt: string = body.message ?? body.prompt ?? '';
-  const image = body.image || body.imageData || body.attachment || '';
+  const images: string[] = Array.isArray(body.images)
+    ? body.images.filter((url: unknown): url is string => typeof url === 'string' && url.length > 0)
+    : [];
+  const legacyImage = body.image || body.imageData || body.attachment || '';
+  if (!images.length && typeof legacyImage === 'string' && legacyImage) images.push(legacyImage);
   const context: any = body.appContext ?? body.context ?? {};
   const memory: string[] = Array.isArray(body.memory) ? body.memory : [];
   const history = Array.isArray(body.history) ? body.history : [];
+  const followUpAboutMedia =
+    /\b(?:this|that|it|these|those|image|photo|picture|screenshot|pdf|document|file)\b|\b(?:slide|page)\s*\d+/i.test(prompt);
+  const previousMedia = followUpAboutMedia
+    ? [...history].reverse().find((item: any) => item?.role === 'user' && (
+        (Array.isArray(item.images) && item.images.length) ||
+        (typeof item.image === 'string' && item.image)
+      ))
+    : null;
+  const requestImages = images.length
+    ? images
+    : Array.isArray(previousMedia?.images)
+      ? previousMedia.images.filter((url: unknown): url is string => typeof url === 'string' && url.length > 0)
+      : typeof previousMedia?.image === 'string'
+        ? [previousMedia.image]
+        : [];
   let selectedModel: string = body.model || 'gpt-oss-20b';
   let autoSwitched = false;
-  if (image && selectedModel !== 'qwen3.8-27b') {
+  if (requestImages.length && selectedModel !== 'qwen3.8-27b') {
     selectedModel = 'qwen3.8-27b';
     autoSwitched = true;
   }
-  if (!prompt.trim() && !image) return res.status(400).json({ error: 'message is required' });
+  if (!prompt.trim() && !images.length) return res.status(400).json({ error: 'message is required' });
 
   // Deterministic offline fallback: keyword routing when Groq is not configured.
   if (!groq) {
@@ -358,7 +377,7 @@ app.post('/api/cadence/agent', async (req, res) => {
     const cmds: CadenceCommand[] = [];
     const selectedShop = context.selectedShop || 'Lakshmi Stores';
     let reply = 'Offline mode — I used a built-in fallback interpreter (no Groq key configured). ';
-    if (image) {
+    if (requestImages.length) {
       reply = `I can see an attached image, but screenshot analysis needs the live Groq connection (no API key configured). If this is a UPI receipt, tell me the shop, amount, and reference number in text and I will record it.`;
     } else if (/60|old|age|aging|oldest/.test(p)) {
       cmds.push({ type: 'navigate', tab: 'owner' }, { type: 'filter_aging', bucket: '60+' });
@@ -398,8 +417,7 @@ app.post('/api/cadence/agent', async (req, res) => {
       cmds.push({ type: 'navigate', tab: 'accountant' }, { type: 'summarize' });
       reply += 'Head to the Accountant tab to add the invoice. Give me the shop, bill number, amount, and due date to create it directly.';
     } else {
-      cmds.push({ type: 'summarize' });
-      reply += `Total outstanding is ₹${(context.totalOutstanding || 0).toLocaleString('en-IN')} with ${context.pendingPayments || 0} payments pending matching.`;
+      reply = 'General questions need the live Cadence AI connection. I can still help with collection actions using the offline interpreter.';
     }
     return res.json({ success: true, offline: true, reply, actions: cmds, model: selectedModel });
   }
@@ -412,12 +430,15 @@ app.post('/api/cadence/agent', async (req, res) => {
   const runtimeStatus = `RUNTIME STATUS FLAGS (evaluated for this request):
 - Groq configured: ${Boolean(process.env.GROQ_API_KEY)}
 - Supabase configured: ${Boolean(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL)}`;
-  const systemPrompt = `${CADENCE_SYSTEM_PROMPT}\n\n${runtimeStatus}${memory.length ? `\n\nMEMORY VAULT (business facts to honor):\n${memory.map((m) => `- ${m}`).join('\n')}` : ''}`;
+  const isLedgerQuestion =
+    /\b(?:collections?|shops?|invoices?|bills?|reminders?|match(?:ing)?|reconcil(?:e|iation|ing)|payments?|outstanding|overdue|dues?|recovery|ledger|aging|credit|receivables?|business metrics?|who owes|risk|briefing)\b/i.test(prompt);
+  const visionInstructions = requestImages.length
+    ? `\n\nIMAGE/PDF MODE: Treat the attached images as source material and use relevant conversation history. Answer the user's actual request in natural language, not JSON. Do not add unrelated ledger context or collection advice.`
+    : '';
+  const systemPrompt = `${CADENCE_SYSTEM_PROMPT}\n\n${runtimeStatus}${memory.length ? `\n\nMEMORY VAULT (business facts to honor):\n${memory.map((m) => `- ${m}`).join('\n')}` : ''}${visionInstructions}`;
   const messages: { role: 'system' | 'user' | 'assistant'; content: string | any[] }[] = [
     { role: 'system', content: systemPrompt },
   ];
-  const visionSystem =
-    'Analyze the uploaded image in rich, structured detail using numbered sections (`### 1. Visual Identification`, `### 2. Key Features & Details`, etc.), bold bullet points (`- **Label:** detail`), and a concise `### Summary` at the end. If the image is a receipt, invoice, UPI screenshot, or ledger, extract the shop name, invoice #, ₹ amount, UTR/reference, and payment status; otherwise analyze whatever object, vehicle, or scene is shown in the image thoroughly.';
 
   // Add multi-turn conversation history (compact: just the text exchanges)
   if (Array.isArray(history)) {
@@ -428,16 +449,19 @@ app.post('/api/cadence/agent', async (req, res) => {
     }
   }
 
-  // Current turn with full ledger context for text requests.
-  const turnText = `LEDGER CONTEXT:\n${JSON.stringify(context)}\n\nUSER MESSAGE: ${prompt || 'Analyze the attached image.'}`;
-  if (!image) {
-    messages.push({ role: 'user', content: turnText });
-  }
+  const turnText = `${isLedgerQuestion ? `LEDGER CONTEXT:\n${JSON.stringify(context)}\n\n` : ''}USER MESSAGE: ${prompt || 'Analyze the attached image(s).'}`;
+  const currentTurnContent = requestImages.length
+    ? [
+        { type: 'text', text: turnText },
+        ...requestImages.map((url) => ({ type: 'image_url', image_url: { url } })),
+      ]
+    : turnText;
+  messages.push({ role: 'user', content: currentTurnContent });
 
   let activeModelIds: string[] = [];
   try {
     let candidates = [groqModel];
-    if (image) {
+    if (requestImages.length) {
       const { data } = await groq!.models.list();
       activeModelIds = data.map((model) => model.id);
       candidates = activeModelIds.filter(
@@ -449,28 +473,16 @@ app.post('/api/cadence/agent', async (req, res) => {
     let parsed: any;
     let lastErr: any;
     for (const candidate of candidates) {
-      const requestMessages = image
-        ? [
-            { role: 'system', content: visionSystem },
-            {
-              role: 'user',
-              content: [
-                ...(prompt.trim() ? [{ type: 'text', text: prompt.trim() }] : []),
-                { type: 'image_url', image_url: { url: image } },
-              ],
-            },
-          ]
-        : messages;
       try {
         const completion = await groq!.chat.completions.create({
           model: candidate,
-          messages: requestMessages as any,
+          messages: messages as any,
           temperature: 0.25,
           max_tokens: 1200,
-          ...(!image ? { response_format: { type: 'json_object' } } : {}),
+          ...(!requestImages.length ? { response_format: { type: 'json_object' } } : {}),
         } as any);
         const content = completion.choices[0]?.message?.content;
-        if (image) {
+        if (requestImages.length) {
           const reply = typeof content === 'string' ? content.trim() : '';
           if (!reply) throw new Error('Vision model returned an empty response');
           return res.json({
@@ -486,14 +498,14 @@ app.post('/api/cadence/agent', async (req, res) => {
         break;
       } catch (callErr: any) {
         lastErr = callErr;
-        if (image) {
+        if (requestImages.length) {
           console.error(`Cadence Groq vision API error (model ${candidate}):`, callErr);
         } else {
           console.warn(`Cadence model ${candidate} failed (${callErr?.message}).`);
         }
       }
     }
-    if (!parsed && image) {
+    if (!parsed && requestImages.length) {
       if (!lastErr) lastErr = new Error('Groq returned no vision-capable models.');
       const errorMessage =
         typeof lastErr?.message === 'string' ? lastErr.message : String(lastErr || 'Unknown error');
@@ -526,7 +538,7 @@ app.post('/api/cadence/agent', async (req, res) => {
     });
   } catch (err: any) {
     console.error('Cadence Agent API Error:', err);
-    if (image) {
+    if (requestImages.length) {
       const errorMessage =
         typeof err?.message === 'string' ? err.message : String(err || 'Groq vision request failed.');
       return res.status(200).json({
