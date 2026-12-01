@@ -15,8 +15,7 @@ const port = process.env.PORT || 3001;
 const viteOrigin = process.env.VITE_DEV_ORIGIN || 'http://localhost:5173';
 const groqApiKey = process.env.GROQ_API_KEY || '';
 const defaultModel = process.env.DEFAULT_MODEL || 'openai/gpt-oss-20b';
-const VISION_MODEL = process.env.VISION_MODEL || 'meta-llama/llama-4-scout-17b-16e-instruct';
-const VISION_FALLBACK = 'meta-llama/llama-4-maverick-17b-128e-instruct';
+const VISION_MODEL = 'meta-llama/llama-4-scout-17b-16e-instruct';
 const TODAY = new Date().toISOString().slice(0, 10);
 const MODEL_MAP: Record<string, string> = {
   'gpt-oss-20b': 'openai/gpt-oss-20b',
@@ -333,7 +332,7 @@ app.post('/api/cadence/agent', async (req, res) => {
   // New contract: { message, image, appContext, memory, model, history }.
   // Legacy contract kept for compatibility: { prompt, context }.
   const prompt: string = body.message ?? body.prompt ?? '';
-  const image: string | null = typeof body.image === 'string' && body.image ? body.image : null;
+  const image: string = body.image || body.imageData || body.attachment || '';
   const context: any = body.appContext ?? body.context ?? {};
   const memory: string[] = Array.isArray(body.memory) ? body.memory : [];
   const history = Array.isArray(body.history) ? body.history : [];
@@ -421,7 +420,11 @@ app.post('/api/cadence/agent', async (req, res) => {
   // Current turn with full ledger context (+ optional image for vision analysis)
   const turnText = `LEDGER CONTEXT:\n${JSON.stringify(context)}\n\nUSER MESSAGE: ${prompt || 'Analyze the attached image.'}`;
   if (image) {
-    const dataUrl = image.startsWith('data:') ? image : `data:image/jpeg;base64,${image}`;
+    const dataUrl = image.startsWith('data:image/')
+      ? image
+      : image.startsWith('data:')
+        ? image
+        : `data:image/jpeg;base64,${image}`;
     messages.push({
       role: 'user',
       content: [
@@ -434,8 +437,7 @@ app.post('/api/cadence/agent', async (req, res) => {
   }
 
   try {
-    // Model fallback chain: scout → maverick → text-only 20b, so screenshot analysis never dies.
-    const candidates = image ? [groqModel, VISION_FALLBACK, 'openai/gpt-oss-20b'] : [groqModel];
+    const candidates = image ? [VISION_MODEL] : [groqModel];
     let parsed: any;
     let lastErr: any;
     for (const candidate of candidates) {
@@ -445,16 +447,10 @@ app.post('/api/cadence/agent', async (req, res) => {
             ...messages.filter((message) => message.role !== 'system'),
           ]
         : messages;
-      const attemptMessages =
-        candidate === 'openai/gpt-oss-20b' && image
-          ? requestMessages.map((m) =>
-              typeof m.content === 'string' ? m : { ...m, content: turnText },
-            )
-          : requestMessages;
       try {
         const completion = await groq!.chat.completions.create({
           model: candidate,
-          messages: attemptMessages as any,
+          messages: requestMessages as any,
           temperature: 0.25,
           max_tokens: 1200,
           ...(!image ? { response_format: { type: 'json_object' } } : {}),
@@ -476,7 +472,11 @@ app.post('/api/cadence/agent', async (req, res) => {
         break;
       } catch (callErr: any) {
         lastErr = callErr;
-        console.warn(`Cadence model ${candidate} failed (${callErr?.message}); trying next fallback.`);
+        if (image) {
+          console.error(`Cadence Groq vision API error (model ${candidate}):`, callErr);
+        } else {
+          console.warn(`Cadence model ${candidate} failed (${callErr?.message}).`);
+        }
       }
     }
     if (!parsed) throw lastErr;

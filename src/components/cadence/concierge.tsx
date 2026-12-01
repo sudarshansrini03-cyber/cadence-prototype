@@ -235,11 +235,11 @@ export function Concierge({
     };
     const context = settings.autoMemory ? extractMemories(content, memories) : memories;
     if (settings.autoMemory) setMemories(context);
-    const sentImage = attachment?.dataUrl ?? null;
+    const imageDataUrl = attachment?.dataUrl ?? null;
     const updated: Thread = {
       ...thread,
       title: thread.messages.length ? thread.title : (content || attachment?.name || "New conversation").slice(0, 38),
-      messages: [...thread.messages, { id: crypto.randomUUID(), role: "user", content: content || `Analyzed screenshot: ${attachment?.name}`, image: sentImage ?? undefined }],
+      messages: [...thread.messages, { id: crypto.randomUUID(), role: "user", content: content || `Analyzed screenshot: ${attachment?.name}`, image: imageDataUrl ?? undefined }],
     };
     setThreads((old) =>
       old.some((item) => item.id === thread.id)
@@ -257,7 +257,7 @@ export function Concierge({
     try {
       const result = await askAgent({
         message: content,
-        image: sentImage,
+        image: imageDataUrl,
         history: thread.messages.map(({ role, content: previousContent }) => ({
           role,
           content: previousContent,
@@ -283,7 +283,7 @@ export function Concierge({
       }
     } catch {
       reply = `I could not reach the Cadence service just now. ${
-        sentImage
+        imageDataUrl
           ? "Your screenshot did not go through — please try again in a moment."
           : "Your message is saved in this thread; please try again in a moment."
       }`;

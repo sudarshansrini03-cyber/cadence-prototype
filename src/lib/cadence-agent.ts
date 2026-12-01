@@ -24,7 +24,7 @@ export async function askAgent(request: AgentRequest): Promise<AgentResponse> {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       credentials: "same-origin",
-      body: JSON.stringify(request),
+      body: JSON.stringify({ ...request, image: request.image ?? null }),
       signal: controller.signal,
     });
     if (!response.ok) throw new Error("Agent unavailable");
