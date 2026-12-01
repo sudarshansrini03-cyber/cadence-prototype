@@ -2,17 +2,23 @@ import type { Message } from "./cadence";
 
 export type AgentRequest = {
   message: string;
+  image?: string | null;
   history: Array<Pick<Message, "role" | "content">>;
   memory: string[];
   model: string;
   appContext: Record<string, unknown>;
 };
 export type AgentAction = { type: string; payload?: unknown };
-export type AgentResponse = { reply: string; actions?: AgentAction[] };
+export type AgentResponse = {
+  reply: string;
+  actions?: AgentAction[];
+  model?: string;
+  switchedModel?: string;
+};
 
 export async function askAgent(request: AgentRequest): Promise<AgentResponse> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 12000);
+  const timeout = setTimeout(() => controller.abort(), 60000);
   try {
     const response = await fetch("/api/cadence/agent", {
       method: "POST",
@@ -31,17 +37,21 @@ export async function askAgent(request: AgentRequest): Promise<AgentResponse> {
       !body.reply.trim()
     )
       throw new Error("Invalid agent response");
-    const result: AgentResponse = { reply: body.reply };
-    if ("actions" in body && Array.isArray(body.actions)) {
-      result.actions = body.actions.filter(
+    const result = body as AgentResponse;
+    const actions = "actions" in body && Array.isArray(body.actions) ? body.actions : [];
+    return {
+      reply: result.reply,
+      model: typeof result.model === "string" ? result.model : undefined,
+      switchedModel:
+        typeof result.switchedModel === "string" ? result.switchedModel : undefined,
+      actions: actions.filter(
         (action): action is AgentAction =>
           typeof action === "object" &&
           action !== null &&
           "type" in action &&
           typeof action.type === "string",
-      );
-    }
-    return result;
+      ),
+    };
   } finally {
     clearTimeout(timeout);
   }

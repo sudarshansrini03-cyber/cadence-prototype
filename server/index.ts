@@ -15,6 +15,16 @@ const port = process.env.PORT || 3001;
 const viteOrigin = process.env.VITE_DEV_ORIGIN || 'http://localhost:5173';
 const groqApiKey = process.env.GROQ_API_KEY || '';
 const defaultModel = process.env.DEFAULT_MODEL || 'openai/gpt-oss-20b';
+const VISION_MODEL = process.env.VISION_MODEL || 'meta-llama/llama-4-scout-17b-16e-instruct';
+const VISION_FALLBACK = 'meta-llama/llama-4-maverick-17b-128e-instruct';
+const TODAY = new Date().toISOString().slice(0, 10);
+const MODEL_MAP: Record<string, string> = {
+  'gpt-oss-20b': 'openai/gpt-oss-20b',
+  'gpt-oss-120b': 'openai/gpt-oss-120b',
+  'qwen3.8-27b': VISION_MODEL,
+};
+const VALID_MODELS = Object.keys(MODEL_MAP);
+const resolveGroqModel = (selected: string) => MODEL_MAP[selected] ?? selected;
 
 const groq = groqApiKey ? new Groq({ apiKey: groqApiKey }) : null;
 
@@ -252,9 +262,9 @@ type CadenceCommand =
   | { type: 'summarize' }
   | { type: 'record_payment'; shop: string; amount: number; method: 'cash' | 'upi' | 'bank' }
   | { type: 'business_insights' }
-  | { type: 'switch_model'; model: string };
-
-const VALID_MODELS = ['openai/gpt-oss-20b', 'openai/gpt-oss-120b', 'qwen/qwen3.8-27b'];
+  | { type: 'switch_model'; model: string }
+  | { type: 'switch_theme'; theme: 'light' | 'dark' }
+  | { type: 'switch_language'; lang: 'en' | 'kn' | 'ta' | 'ml' };
 
 const CADENCE_SYSTEM_PROMPT = `You are Cadence, an intelligent Indian retail finance advisor embedded in an FMCG distributor's collections dashboard.
 
@@ -290,12 +300,20 @@ TOOL GUIDE:
 - "Draft reminder for them" / "send reminder" => draft_reminder with the best-matching shop (resolve "them" from conversation history). Kannada => kn, Tamil => ta, Malayalam => ml, English => en.
 - "Add invoice" / "new bill" => upsert_invoice with parsed details. If details are incomplete, ask for them in the reply and do NOT issue the command.
 - "Match payments" / "reconcile" => navigate matching + run_match
-- "Switch to <model>" / "use gpt-oss-120b" / "switch model" => switch_model with the matching model ID
+- "Switch to <model>" / "use deep" => switch_model with gpt-oss-120b; "fast" => gpt-oss-20b; vision/screenshot/image questions already route to the vision model automatically.
 - "Summary" / "how's the book" / "snapshot" => summarize
+- Theme requests: "dark mode" => switch_theme dark; "light mode" => switch_theme light.
+- Language requests: "switch to Kannada" => switch_language kn (tamil => ta, malayalam => ml, english => en).
 - For pure questions with no action needed, reply with the analysis and include "summarize" or "business_insights" so the user sees live data.
 
+SCREENSHOT ANALYSIS:
+When an image is attached (receipt, ledger screenshot, WhatsApp chat), read it carefully. For payment screenshots: extract UPI reference number, amount, payer name/VPA, and timestamp; then issue record_payment if the shop and amount are identifiable, and quote the UPI ref in the reply. For ledger screenshots: read the ₹ balances and aging columns exactly as printed and reconcile them against the ledger context.
+
+MEMORY:
+When the user mentions a promise ("will pay Friday"), a preference ("always remind in Tamil"), or a credit rule ("max 21 days credit for Ganesh"), restate it crisply in your reply so it is captured in the Memory Vault, including any promised date resolved to YYYY-MM-DD.
+
 RULES:
-- Today is 2026-11-23. Resolve relative dates against it.
+- Today is ${TODAY}. Resolve relative dates against it.
 - Use conversation history to resolve pronouns and references ("them", "that shop", "the biggest one").
 - Keep commands minimal and ordered. Include at most one navigate per response.
 - Amount must be a plain number (e.g., 60000, not "₹60,000").
@@ -303,9 +321,29 @@ RULES:
 Return STRICT JSON:
 {"reply": "<your advisor response with concrete ₹ figures and next steps>", "commands": [<list of commands>]}`;
 
+const AGENT_ACTION_TYPES = new Set([
+  'navigate', 'filter_aging', 'draft_reminder', 'upsert_invoice', 'run_match',
+  'summarize', 'record_payment', 'business_insights', 'switch_model',
+  'switch_theme', 'switch_language',
+]);
+
+
 app.post('/api/cadence/agent', async (req, res) => {
-  const { prompt = '', context = {}, model = defaultModel, history = [] } = req.body || {};
-  if (!prompt.trim()) return res.status(400).json({ error: 'prompt is required' });
+  const body = req.body || {};
+  // New contract: { message, image, appContext, memory, model, history }.
+  // Legacy contract kept for compatibility: { prompt, context }.
+  const prompt: string = body.message ?? body.prompt ?? '';
+  const image: string | null = typeof body.image === 'string' && body.image ? body.image : null;
+  const context: any = body.appContext ?? body.context ?? {};
+  const memory: string[] = Array.isArray(body.memory) ? body.memory : [];
+  const history = Array.isArray(body.history) ? body.history : [];
+  let selectedModel: string = body.model || 'gpt-oss-20b';
+  let autoSwitched = false;
+  if (image && selectedModel !== 'qwen3.8-27b') {
+    selectedModel = 'qwen3.8-27b';
+    autoSwitched = true;
+  }
+  if (!prompt.trim() && !image) return res.status(400).json({ error: 'message is required' });
 
   // Deterministic offline fallback: keyword routing when Groq is not configured.
   if (!groq) {
@@ -313,7 +351,9 @@ app.post('/api/cadence/agent', async (req, res) => {
     const cmds: CadenceCommand[] = [];
     const selectedShop = context.selectedShop || 'Lakshmi Stores';
     let reply = 'Offline mode — I used a built-in fallback interpreter (no Groq key configured). ';
-    if (/60|old|age|aging|oldest/.test(p)) {
+    if (image) {
+      reply = `I can see an attached image, but screenshot analysis needs the live Groq connection (no API key configured). If this is a UPI receipt, tell me the shop, amount, and reference number in text and I will record it.`;
+    } else if (/60|old|age|aging|oldest/.test(p)) {
       cmds.push({ type: 'navigate', tab: 'owner' }, { type: 'filter_aging', bucket: '60+' });
       reply += `Showing 60+ day overdue bills. ${context.totalOutstanding ? `Total outstanding is ₹${context.totalOutstanding.toLocaleString('en-IN')}.` : ''}`;
     } else if (/record|received|got.*payment|payment.*from/.test(p)) {
@@ -329,9 +369,9 @@ app.post('/api/cadence/agent', async (req, res) => {
       cmds.push({ type: 'business_insights' });
       reply += `Generating a risk briefing. Recovery rate is ${context.recoveryRate || 0}%.`;
     } else if (/switch.*model|use.*gpt|use.*qwen|change.*model/.test(p)) {
-      if (/120b/.test(p)) { cmds.push({ type: 'switch_model', model: 'openai/gpt-oss-120b' }); reply += 'Switching to GPT-OSS 120B for deeper reasoning.'; }
-      else if (/qwen/.test(p)) { cmds.push({ type: 'switch_model', model: 'qwen/qwen3.8-27b' }); reply += 'Switching to Qwen 3.8 27B for multilingual support.'; }
-      else { cmds.push({ type: 'switch_model', model: 'openai/gpt-oss-20b' }); reply += 'Switching to GPT-OSS 20B for ultra-fast responses.'; }
+      if (/120b/.test(p)) { cmds.push({ type: 'switch_model', model: 'gpt-oss-120b' }); reply += 'Switching to Deep · gpt-oss-120b for deeper reasoning.'; }
+      else if (/qwen/.test(p)) { cmds.push({ type: 'switch_model', model: 'qwen3.8-27b' }); reply += 'Switching to Vision · qwen3.8-27b for screenshots and images.'; }
+      else { cmds.push({ type: 'switch_model', model: 'gpt-oss-20b' }); reply += 'Switching to Fast · gpt-oss-20b for ultra-fast responses.'; }
     } else if (/match|payment|reconcil/.test(p)) {
       cmds.push({ type: 'navigate', tab: 'matching' }, { type: 'run_match' });
       reply += `Running auto-match on ${context.pendingPayments || 0} pending payment(s).`;
@@ -354,15 +394,17 @@ app.post('/api/cadence/agent', async (req, res) => {
       cmds.push({ type: 'summarize' });
       reply += `Total outstanding is ₹${(context.totalOutstanding || 0).toLocaleString('en-IN')} with ${context.pendingPayments || 0} payments pending matching.`;
     }
-    return res.json({ success: true, offline: true, reply, commands: cmds, model });
+    return res.json({ success: true, offline: true, reply, actions: cmds, model: selectedModel });
   }
 
   const startTime = Date.now();
-  const useModel = VALID_MODELS.includes(model) ? model : defaultModel;
+  const useModel = VALID_MODELS.includes(selectedModel) ? selectedModel : 'gpt-oss-20b';
+  const groqModel = resolveGroqModel(useModel);
 
   // Build messages array: system prompt + conversation history + current turn
-  const messages: { role: 'system' | 'user' | 'assistant'; content: string }[] = [
-    { role: 'system', content: CADENCE_SYSTEM_PROMPT },
+  const systemPrompt = `${CADENCE_SYSTEM_PROMPT}${memory.length ? `\n\nMEMORY VAULT (business facts to honor):\n${memory.map((m) => `- ${m}`).join('\n')}` : ''}`;
+  const messages: { role: 'system' | 'user' | 'assistant'; content: string | any[] }[] = [
+    { role: 'system', content: systemPrompt },
   ];
 
   // Add multi-turn conversation history (compact: just the text exchanges)
@@ -374,24 +416,56 @@ app.post('/api/cadence/agent', async (req, res) => {
     }
   }
 
-  // Current turn with full ledger context
-  messages.push({
-    role: 'user',
-    content: `LEDGER CONTEXT:\n${JSON.stringify(context)}\n\nUSER PROMPT: ${prompt}`,
-  });
+  // Current turn with full ledger context (+ optional image for vision analysis)
+  const turnText = `LEDGER CONTEXT:\n${JSON.stringify(context)}\n\nUSER MESSAGE: ${prompt || 'Analyze the attached image.'}`;
+  if (image) {
+    const dataUrl = image.startsWith('data:') ? image : `data:image/jpeg;base64,${image}`;
+    messages.push({
+      role: 'user',
+      content: [
+        { type: 'text', text: turnText },
+        { type: 'image_url', image_url: { url: dataUrl } },
+      ],
+    });
+  } else {
+    messages.push({ role: 'user', content: turnText });
+  }
 
   try {
-    const completion = await groq.chat.completions.create({
-      model: useModel,
-      messages,
-      temperature: 0.25,
-      response_format: { type: 'json_object' },
-    });
-    const parsed = JSON.parse(completion.choices[0]?.message?.content || '{}');
+    let parsed: any;
+    let activeGroqModel = groqModel;
+    try {
+      const completion = await groq!.chat.completions.create({
+        model: activeGroqModel,
+        messages: messages as any,
+        temperature: 0.25,
+        max_tokens: 1200,
+        response_format: { type: 'json_object' },
+      } as any);
+      parsed = JSON.parse(completion.choices[0]?.message?.content || '{}');
+    } catch (callErr: any) {
+      // Automatic vision fallback so screenshot analysis never fails on a model outage.
+      if (image && activeGroqModel !== VISION_FALLBACK) {
+        console.warn(`Vision model ${activeGroqModel} failed (${callErr?.message}); retrying with ${VISION_FALLBACK}`);
+        activeGroqModel = VISION_FALLBACK;
+        const retry = await groq!.chat.completions.create({
+          model: activeGroqModel,
+          messages: messages as any,
+          temperature: 0.25,
+          max_tokens: 1200,
+          response_format: { type: 'json_object' },
+        } as any);
+        parsed = JSON.parse(retry.choices[0]?.message?.content || '{}');
+      } else {
+        throw callErr;
+      }
+    }
 
-    // Handle switch_model: validate the model and echo it back
     let switchedModel: string | undefined;
-    const commands: CadenceCommand[] = Array.isArray(parsed.commands) ? parsed.commands : [];
+    if (autoSwitched) switchedModel = 'qwen3.8-27b';
+    const commands: CadenceCommand[] = (Array.isArray(parsed.commands) ? parsed.commands : []).filter(
+      (c: any) => c && AGENT_ACTION_TYPES.has(c.type),
+    );
     const switchCmd = commands.find((c: any) => c.type === 'switch_model');
     if (switchCmd && VALID_MODELS.includes((switchCmd as any).model)) {
       switchedModel = (switchCmd as any).model;
@@ -401,7 +475,7 @@ app.post('/api/cadence/agent', async (req, res) => {
       success: true,
       offline: false,
       reply: parsed.reply || 'Done.',
-      commands,
+      actions: commands,
       model: useModel,
       switchedModel,
       durationMs: Date.now() - startTime,

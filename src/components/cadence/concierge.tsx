@@ -1,15 +1,18 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import {
   ArrowUp,
   ArrowUpRight,
+  BookOpen,
   ChevronDown,
   ChevronsUpDown,
   Globe2,
   Info,
   Menu,
   Plus,
+  Search,
   Settings2,
   Trash2,
+  Upload,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -29,6 +32,7 @@ import {
   isMemories,
   isSettings,
   isThreads,
+  lakhs,
   LANGUAGES,
   readStored,
   LEDGER,
@@ -40,7 +44,23 @@ import {
   type Thread,
 } from "@/lib/cadence";
 import { Emblem } from "./emblem";
-import { askAgent } from "@/lib/cadence-agent";
+import { askAgent, type AgentAction } from "@/lib/cadence-agent";
+
+const MODELS = [
+  { id: "gpt-oss-20b", label: "Fast · gpt-oss-20b", subtitle: "Fast · Default" },
+  { id: "gpt-oss-120b", label: "Deep · gpt-oss-120b", subtitle: "Reasoning" },
+  { id: "qwen3.8-27b", label: "Vision · qwen3.8-27b", subtitle: "Screenshots & images" },
+] as const;
+const MODEL_LABEL: Record<string, string> = Object.fromEntries(
+  MODELS.map((entry) => [entry.id, entry.label]),
+);
+const LANG_MAP: Record<string, Language> = {
+  en: "English",
+  kn: "ಕನ್ನಡ",
+  ta: "தமிழ்",
+  ml: "മലയാളം",
+};
+type Attachment = { name: string; dataUrl: string };
 
 type Props = {
   open: boolean;
@@ -49,6 +69,9 @@ type Props = {
   language: Language;
   onLanguageChange: (language: Language) => void;
   onSimulatePayment: () => void;
+  onLogPayment: (value: number) => void;
+  onNavigateRoom: (room: number) => void;
+  onSwitchTheme: (theme: "light" | "dark") => void;
   appContext: Record<string, unknown>;
 };
 export function Concierge({
@@ -58,6 +81,9 @@ export function Concierge({
   language,
   onLanguageChange,
   onSimulatePayment,
+  onLogPayment,
+  onNavigateRoom,
+  onSwitchTheme,
   appContext,
 }: Props) {
   const [threads, setThreads] = useState<Thread[]>([]);
@@ -71,7 +97,11 @@ export function Concierge({
   const [limitOpen, setLimitOpen] = useState(false);
   const [input, setInput] = useState("");
   const [vaultInput, setVaultInput] = useState("");
-  const [model, setModel] = useState("Fast · gpt-oss-20b");
+  const [model, setModel] = useState<string>(MODEL_LABEL["gpt-oss-20b"]);
+  const [attachment, setAttachment] = useState<Attachment | null>(null);
+  const [googleOpen, setGoogleOpen] = useState(false);
+  const [googleQuery, setGoogleQuery] = useState("");
+  const fileInput = useRef<HTMLInputElement>(null);
   const [hello, setHello] = useState("Where should we start?");
   const [pending, setPending] = useState(false);
   const [connection, setConnection] = useState("Ready when you are");
@@ -124,39 +154,73 @@ export function Concierge({
     setInput("");
     if (window.innerWidth < 640) setSidebar(false);
   }
-  function previewReply(text: string, context: Memory[]) {
-    if (/simulat|upi.*1042/i.test(text)) {
-      onSimulatePayment();
-      return "Sample payment received: ₹36,500 for Invoice #1042. The receipt is now ready in Auto-Match. No money has been transferred.";
+  function readFile(file: File) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      setAttachment({ name: file.name, dataUrl: String(reader.result) });
+      setModel(MODEL_LABEL["qwen3.8-27b"]);
+    };
+    reader.readAsDataURL(file);
+  }
+  function onPickFile(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (file) readFile(file);
+    event.target.value = "";
+  }
+  function runActions(actions: AgentAction[]) {
+    for (const action of actions) {
+      const payload = (action.payload ?? {}) as Record<string, unknown>;
+      switch (action.type) {
+        case "navigate": {
+          const room = String(payload.tab ?? "");
+          const index = { pulse: 1, owner: 1, accountant: 2, callfirst: 2, shop: 3, shopwhatsapp: 3, matching: 4, automatch: 4 }[room.toLowerCase().replace(/[^a-z]/g, "")] as number | undefined;
+          if (index) onNavigateRoom(index);
+          break;
+        }
+        case "record_payment": {
+          const amount = Number(payload.amount ?? 0);
+          const method = String(payload.method ?? "cash");
+          if (method === "upi") onSimulatePayment();
+          if (amount > 0) onLogPayment(amount);
+          break;
+        }
+        case "filter_aging":
+          onNavigateRoom(1);
+          break;
+        case "draft_reminder": {
+          const lang = LANG_MAP[String(payload.lang ?? "en")] ?? language;
+          onLanguageChange(lang);
+          onNavigateRoom(3);
+          break;
+        }
+        case "upsert_invoice":
+          onNavigateRoom(2);
+          break;
+        case "run_match":
+          onNavigateRoom(4);
+          break;
+        case "switch_theme":
+          if (payload.theme === "dark" || payload.theme === "light") onSwitchTheme(payload.theme);
+          break;
+        case "switch_language": {
+          const lang = LANG_MAP[String(payload.lang ?? "")];
+          if (lang) onLanguageChange(lang);
+          break;
+        }
+        case "switch_model": {
+          const id = String(payload.model ?? "");
+          if (MODEL_LABEL[id]) setModel(MODEL_LABEL[id]);
+          break;
+        }
+      }
     }
-    if (/draft|reminder/i.test(text)) {
-      const chosen = /kannada/i.test(text)
-        ? "ಕನ್ನಡ"
-        : /tamil/i.test(text)
-          ? "தமிழ்"
-          : /malayalam/i.test(text)
-            ? "മലയാളം"
-            : settings.language;
-      return `Draft for Ganesh Provisions · ${chosen}\n\n${chosen === "ಕನ್ನಡ" ? "ನಮಸ್ಕಾರ, ಗಣೇಶ್ ಪ್ರೊವಿಷನ್ಸ್. ನಿಮ್ಮ ಬಾಕಿ ಮೊತ್ತ ₹1.2 ಲಕ್ಷಕ್ಕೆ ಸೌಜನ್ಯದ ಜ್ಞಾಪನೆ. ನಿಮಗೆ ಅನುಕೂಲವಾಗುವ ಪಾವತಿ ದಿನಾಂಕವನ್ನು ತಿಳಿಸಿ. ನಿಮ್ಮ ಸಹಕಾರಕ್ಕೆ ಧನ್ಯವಾದಗಳು. — ABC Distributors" : chosen === "தமிழ்" ? "வணக்கம், கணேஷ் புரொவிஷன்ஸ். உங்கள் நிலுவைத் தொகை ₹1.2 லட்சம் குறித்த அன்பான நினைவூட்டல். உங்களுக்கு வசதியான கட்டண தேதியைத் தெரிவிக்கவும். நன்றி. — ABC Distributors" : chosen === "മലയാളം" ? "നമസ്കാരം, ഗണേഷ് പ്രൊവിഷൻസ്. ₹1.2 ലക്ഷം കുടിശ്ശികയെക്കുറിച്ചുള്ള സൗഹൃദ ഓർമ്മപ്പെടുത്തൽ. സൗകര്യപ്രദമായ പണമടയ്ക്കൽ തീയതി അറിയിക്കുക. നന്ദി. — ABC Distributors" : "Hello Ganesh Provisions, a gentle reminder about your outstanding balance of ₹1.2 L. Could you please let us know a convenient payment date? Thank you for your continued partnership. — ABC Distributors"}\n\nDraft only. Nothing has been sent.`;
-    }
-    if (/call|first|tonight|overdue/i.test(text))
-      return `Start with Lakshmi Stores: ₹1.8 L outstanding, 52 days overdue, with a promise for 25 Nov. Next, Ganesh Provisions: ₹1.2 L, 41 days overdue and no reply yet.\n\n${context.length ? `Saved context: ${context.at(-1)?.content}\n\n` : ""}These priorities use the sample ledger. The live agent connection is not available yet.`;
-    if (/remember|prefer|promise|credit|rule/i.test(text))
-      return settings.autoMemory
-        ? "I’ve retained the business fact in your Memory Vault for future conversations on this browser. You can edit or remove it in Settings. The live agent connection is pending."
-        : "Automatic memory is off. You can save this fact manually in Settings → Memory Vault. The live agent connection is pending.";
-    if (/memory|know|context/i.test(text))
-      return context.length
-        ? `Your saved business context:\n\n${context.map((memory) => `• ${memory.content}`).join("\n")}\n\nStored on this browser; live agent connection pending.`
-        : "Your Memory Vault is empty. Add a business fact in Settings, or mention a payment promise, reminder preference, or credit rule.";
-    return "The Cadence agent is not connected in this checkout. I can show sample call priorities, draft a polite reminder, or simulate the ₹36,500 receipt for Invoice #1042. Your conversation is saved on this browser.";
   }
   async function send(text = input) {
     const content = text.trim();
-    if (!content || !hydrated || pending) return;
+    if ((!content && !attachment) || !hydrated || pending) return;
     const thread: Thread = active ?? {
       id: crypto.randomUUID(),
-      title: content.slice(0, 38),
+      title: (content || attachment?.name || "New conversation").slice(0, 38),
       messages: [],
       createdAt: Date.now(),
     };
@@ -164,8 +228,8 @@ export function Concierge({
     if (settings.autoMemory) setMemories(context);
     const updated: Thread = {
       ...thread,
-      title: thread.messages.length ? thread.title : content.slice(0, 38),
-      messages: [...thread.messages, { id: crypto.randomUUID(), role: "user", content }],
+      title: thread.messages.length ? thread.title : (content || attachment?.name || "New conversation").slice(0, 38),
+      messages: [...thread.messages, { id: crypto.randomUUID(), role: "user", content: content || `Analyzed screenshot: ${attachment?.name}` }],
     };
     setThreads((old) =>
       old.some((item) => item.id === thread.id)
@@ -175,6 +239,8 @@ export function Concierge({
     setActiveId(thread.id);
     setInput("");
     setSidebar(false);
+    const sentImage = attachment;
+    setAttachment(null);
     setPending(true);
     setConnection("Connecting…");
     setSuggestedActions([]);
@@ -182,12 +248,13 @@ export function Concierge({
     try {
       const result = await askAgent({
         message: content,
+        image: sentImage?.dataUrl ?? null,
         history: thread.messages.map(({ role, content: previousContent }) => ({
           role,
           content: previousContent,
         })),
         memory: context.map((memory) => memory.content),
-        model: model.includes("120b") ? "gpt-oss-120b" : "gpt-oss-20b",
+        model: model.startsWith("Deep") ? "gpt-oss-120b" : model.startsWith("Vision") ? "qwen3.8-27b" : "gpt-oss-20b",
         appContext: {
           ledger: LEDGER,
           shops: SHOPS,
@@ -199,11 +266,19 @@ export function Concierge({
         },
       });
       reply = result.reply;
-      setConnection("Agent connected");
-      setSuggestedActions(result.actions?.map((action) => action.type) ?? []);
+      setConnection(result.switchedModel ? `Switched to ${MODEL_LABEL[result.switchedModel] ?? result.switchedModel}` : "Agent connected");
+      if (result.switchedModel && MODEL_LABEL[result.switchedModel]) setModel(MODEL_LABEL[result.switchedModel]);
+      if (result.actions?.length) {
+        runActions(result.actions);
+        setSuggestedActions(result.actions.map((action) => action.type));
+      }
     } catch {
-      reply = previewReply(content, context);
-      setConnection("Preview fallback");
+      reply = `I could not reach the Cadence service just now. ${
+        sentImage
+          ? "Your screenshot did not go through — please try again in a moment."
+          : "Your message is saved in this thread; please try again in a moment."
+      }`;
+      setConnection("Connection failed");
     }
     if (settings.autoMemory) setMemories((old) => extractMemories(reply, old));
     setThreads((old) =>
@@ -296,6 +371,10 @@ export function Concierge({
                 </DropdownMenuTrigger>
                 <DropdownMenuContent side="top" align="start" className="profile-menu">
                   <DropdownMenuItem onSelect={() => setSettingsOpen(true)}>
+                    <BookOpen />
+                    Open Memory Vault
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => setSettingsOpen(true)}>
                     <Settings2 />
                     Settings
                   </DropdownMenuItem>
@@ -333,8 +412,11 @@ export function Concierge({
               <div className="ai-empty">
                 <Emblem className="ai-emblem" />
                 <h3>{hello}</h3>
-                <p>Live Tally telemetry &amp; cross-chat memory active</p>
-                <p className="text-warning">Sample ledger · live connection pending</p>
+                <p>
+                  {lakhs(appContext.outstanding as number ?? LEDGER.outstanding)} outstanding across
+                  your shops · {lakhs(appContext.collectedToday as number ?? LEDGER.collected)}
+                  collected today. Ask me who to call, or drop a receipt to record it.
+                </p>
                 <div className="ai-suggestions">
                   {SUGGESTIONS.map((suggestion) => (
                     <Button
@@ -369,7 +451,7 @@ export function Concierge({
                 )}
                 {suggestedActions.length > 0 && (
                   <p className="modal-note">
-                    {suggestedActions.map((action) => action.replaceAll("_", " ")).join(" · ")}. No external action has been taken.
+                    {suggestedActions.map((action) => action.replaceAll("_", " ")).join(" · ")}. Actions were applied to your live workspace.
                   </p>
                 )}
                 <div ref={messagesEnd} />
@@ -390,7 +472,7 @@ export function Concierge({
               >
                 <textarea
                   aria-label="Ask Cadence"
-                  placeholder="Ask Cadence..."
+                  placeholder={attachment ? `Ask about ${attachment.name}…` : "Ask Cadence..."}
                   value={input}
                   onChange={(event) => setInput(event.target.value)}
                   onKeyDown={(event) => {
@@ -404,32 +486,86 @@ export function Concierge({
                     }
                   }}
                 />
+                {attachment && (
+                  <div className="attachment-preview">
+                    <img src={attachment.dataUrl} alt={attachment.name} />
+                    <span>{attachment.name}</span>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      title="Remove attachment"
+                      aria-label="Remove attachment"
+                      type="button"
+                      onClick={() => setAttachment(null)}
+                    >
+                      <X />
+                    </Button>
+                  </div>
+                )}
+                <input
+                  ref={fileInput}
+                  type="file"
+                  accept="image/*,.pdf,.csv"
+                  className="sr-only"
+                  aria-hidden="true"
+                  onChange={onPickFile}
+                />
+                {googleOpen && (
+                  <form
+                    className="google-search"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      const query = googleQuery.trim();
+                      if (query)
+                        window.open(
+                          `https://www.google.com/search?q=${encodeURIComponent(query)}`,
+                          "_blank",
+                          "noopener,noreferrer",
+                        );
+                      setGoogleOpen(false);
+                      setGoogleQuery("");
+                    }}
+                  >
+                    <Search aria-hidden="true" />
+                    <input
+                      autoFocus
+                      aria-label="Search Google"
+                      placeholder="Search Google…"
+                      value={googleQuery}
+                      onChange={(event) => setGoogleQuery(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Escape") {
+                          setGoogleOpen(false);
+                          setGoogleQuery("");
+                        }
+                      }}
+                    />
+                    <Button type="button" variant="ghost" size="icon" aria-label="Cancel search" onClick={() => { setGoogleOpen(false); setGoogleQuery(""); }}>
+                      <X />
+                    </Button>
+                  </form>
+                )}
                 <div className="composer-controls">
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <Button
                         variant="ghost"
                         size="icon"
-                        title="Quick actions"
-                        aria-label="Quick actions"
+                        title="Add files & more"
+                        aria-label="Add files and more"
                         type="button"
                       >
                         <Plus />
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="start">
-                      <DropdownMenuItem
-                        onSelect={() => setInput("Draft a polite reminder for Ganesh Provisions")}
-                      >
-                        Draft a reminder
+                      <DropdownMenuItem onSelect={() => fileInput.current?.click()}>
+                        <Upload />
+                        Upload files &amp; screenshots
                       </DropdownMenuItem>
-                      <DropdownMenuItem
-                        onSelect={() => setInput("Simulate UPI payment for Invoice 1042")}
-                      >
-                        Simulate receipt
-                      </DropdownMenuItem>
-                      <DropdownMenuItem onSelect={() => setSettingsOpen(true)}>
-                        Open Memory Vault
+                      <DropdownMenuItem onSelect={() => setGoogleOpen(true)}>
+                        <Search />
+                        Search Google
                       </DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
@@ -441,12 +577,18 @@ export function Concierge({
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent>
-                      <DropdownMenuItem onSelect={() => setModel("Fast · gpt-oss-20b")}>
-                        Fast · gpt-oss-20b
-                      </DropdownMenuItem>
-                      <DropdownMenuItem onSelect={() => setModel("Deep · gpt-oss-120b")}>
-                        Deep · gpt-oss-120b
-                      </DropdownMenuItem>
+                      {MODELS.map((entry) => (
+                        <DropdownMenuItem
+                          key={entry.id}
+                          onSelect={() => setModel(entry.label)}
+                          data-active={model === entry.label}
+                        >
+                          <span className="flex flex-col">
+                            <span>{entry.label}</span>
+                            <span className="text-xs text-muted-foreground">{entry.subtitle}</span>
+                          </span>
+                        </DropdownMenuItem>
+                      ))}
                     </DropdownMenuContent>
                   </DropdownMenu>
                   <Button
@@ -461,8 +603,8 @@ export function Concierge({
                 </div>
               </form>
               <p className="composer-note">
-                {connection === "Preview fallback"
-                  ? "Preview fallback · Sample ledger. No messages or payments are sent."
+                {connection === "Connection failed"
+                  ? "Cadence could not be reached. Your message is saved — try again shortly."
                   : "Ask Cadence · Verify payment details before taking action."}
               </p>
             </div>

@@ -68,8 +68,7 @@ export default function App() {
   function navigate(next: number) {
     setRoom(next);
     window.scrollTo({ top: 0, behavior: "smooth" });
-  }
-  function openAsk(text = "") {
+  }  function openAsk(text = "") {
     setPrompt(text);
     setAiOpen(true);
   }
@@ -282,6 +281,9 @@ export default function App() {
         language={language}
         onLanguageChange={setLanguage}
         onSimulatePayment={simulatePayment}
+        onLogPayment={(value) => setCollectedExtra((old) => old + value)}
+        onNavigateRoom={navigate}
+        onSwitchTheme={(theme) => setDark(theme === "dark")}
         appContext={{
           room: room === 0 ? "Threshold" : ROOMS[room - 1],
           sampleLedger: true,
