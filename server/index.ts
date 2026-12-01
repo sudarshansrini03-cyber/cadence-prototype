@@ -428,7 +428,7 @@ app.post('/api/cadence/agent', async (req, res) => {
   } catch (err: any) {
     console.error('Cadence Agent API Error:', err);
     res.status(500).json({ error: err.message || 'Cadence agent failed' });
-  }
+  });
 
 if (isProd) {
   app.use((req, res, next) => {
