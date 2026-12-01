@@ -1,156 +1,295 @@
-import { useEffect, useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { ToastProvider } from './components/ui';
-import Accountant from './screens/Accountant';
-import CadenceAgent from './components/CadenceAgent';
-import Matching from './screens/Matching';
-import Owner from './screens/Owner';
-import ShopView from './screens/ShopView';
-import { useStore } from './lib/store';
-import { useTheme } from './lib/theme';
-import { LANGS } from './lib/i18n';
-import type { Lang } from './types';
+import { useEffect, useState } from "react";
+import {
+  Activity,
+  ArrowRight,
+  ArrowUpRight,
+  CheckCheck,
+  ChevronDown,
+  Globe2,
+  MessageCircle,
+  Moon,
+  Phone,
+  Sparkles,
+  Sun,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Emblem } from "@/components/cadence/emblem";
+import { Concierge } from "@/components/cadence/concierge";
+import { AutoMatch, CallFirst, Pulse, ShopWhatsApp } from "@/components/cadence/rooms";
+import { lakhs, LANGUAGES, LEDGER, type Language } from "@/lib/cadence";
 
-const TABS = ['Owner', 'Accountant', 'Shop', 'Matching'] as const;
-
-function Logo() {
+const ROOMS = ["The Pulse", "Call First", "Shop WhatsApp", "Auto-Match"];
+const PREVIEWS = [
+  { title: "The Pulse", subtitle: "The bigger picture", icon: Activity },
+  { title: "Call First", subtitle: "A personal connection", icon: Phone },
+  { title: "Shop WhatsApp", subtitle: "A gentle reminder", icon: MessageCircle },
+  { title: "Auto-Match", subtitle: "Everything in its place", icon: CheckCheck },
+];
+export default function App() {
+  const [room, setRoom] = useState(0);
+  const [language, setLanguage] = useState<Language>("English");
+  const [dark, setDark] = useState(false);
+  const [themeReady, setThemeReady] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
+  const [prompt, setPrompt] = useState("");
+  const [ask, setAsk] = useState("");
+  const [payment, setPayment] = useState(false);
+  const [collectedExtra, setCollectedExtra] = useState(0);
+  const [day, setDay] = useState("YOUR DAILY COLLECTIONS");
+  useEffect(() => {
+    try {
+      setDark(localStorage.getItem("cadence-theme") === "dark");
+    } catch {
+      /* Theme works for this session even without browser storage. */
+    }
+    setThemeReady(true);
+    setDay(
+      new Date()
+        .toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })
+        .toUpperCase(),
+    );
+  }, []);
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", dark);
+    if (themeReady) {
+      try {
+        localStorage.setItem("cadence-theme", dark ? "dark" : "light");
+      } catch {
+        /* Nonessential preference only. */
+      }
+    }
+  }, [dark, themeReady]);
+  function navigate(next: number) {
+    setRoom(next);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+  function openAsk(text = "") {
+    setPrompt(text);
+    setAiOpen(true);
+  }
+  function simulatePayment() {
+    if (!payment) {
+      setPayment(true);
+      setCollectedExtra((old) => old + 36500);
+    }
+  }
   return (
-    <div className="flex items-center gap-2.5">
-      <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-stone-ink dark:bg-gradient-to-br dark:from-emerald2-400 dark:to-aurora-green font-display text-base font-bold text-white dark:text-obsidian-900">C</span>
-      <div className="leading-none">
-        <h1 className="font-display text-base font-bold tracking-tight text-ink">Cadence</h1>
-        <p className="mt-0.5 text-[10px] text-soft hidden sm:block">Collections, on rhythm</p>
-      </div>
-    </div>
-  );
-}
-
-function ThemeToggle() {
-  const { theme, toggle } = useTheme();
-  return (
-    <button
-      onClick={toggle}
-      aria-label="Toggle theme"
-      className="focus-ring flex h-9 w-9 items-center justify-center rounded-lg border border-stone-300 dark:border-white/10 bg-white dark:bg-white/5 text-stone-ink dark:text-amber-300 transition-colors hover:bg-stone-100 dark:hover:bg-white/10"
-    >
-      <AnimatePresence mode="wait">
-        {theme === 'light' ? (
-          <motion.svg key="sun" initial={{ rotate: -90, opacity: 0 }} animate={{ rotate: 0, opacity: 1 }} exit={{ rotate: 90, opacity: 0 }} transition={{ duration: 0.2 }} width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-            <circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
-          </motion.svg>
-        ) : (
-          <motion.svg key="moon" initial={{ rotate: 90, opacity: 0 }} animate={{ rotate: 0, opacity: 1 }} exit={{ rotate: -90, opacity: 0 }} transition={{ duration: 0.2 }} width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-          </motion.svg>
-        )}
-      </AnimatePresence>
-    </button>
-  );
-}
-
-function LangDropdown() {
-  const { state, dispatch } = useStore();
-  const current = LANGS.find((l) => l.id === state.lang) ?? LANGS[0];
-  return (
-    <select
-      value={state.lang}
-      onChange={(e) => dispatch({ t: 'lang', lang: e.target.value as Lang })}
-      aria-label="Language"
-      className="focus-ring h-9 rounded-lg border border-stone-300 dark:border-white/10 bg-white dark:bg-white/5 px-2.5 text-sm font-semibold text-ink dark:text-white cursor-pointer"
-    >
-      {LANGS.map((l) => (
-        <option key={l.id} value={l.id}>{l.label}</option>
-      ))}
-    </select>
-  );
-}
-
-function AppContent() {
-  const [tab, setTab] = useState(0);
-  const { state } = useStore();
-  const [drawerOpen, setDrawerOpen] = useState(false);
-
-  const Screen = [Owner, Accountant, ShopView, Matching][tab];
-  const badge = state.payments.filter((p) => p.state === 'review').length;
-
-  return (
-    <div className="relative min-h-screen">
-      {/* Aurora ambient clouds — dark mode only */}
-      <div aria-hidden className="pointer-events-none fixed inset-0 overflow-hidden dark:block hidden">
-        <div className="aurora-cloud" style={{ width: 480, height: 480, top: -120, left: '15%', background: '#6D28D9', opacity: 0.14 }} />
-        <div className="aurora-cloud" style={{ width: 520, height: 520, top: '30%', right: -140, background: '#10B981', opacity: 0.12 }} />
-        <div className="aurora-cloud" style={{ width: 440, height: 440, bottom: -120, left: '5%', background: '#F59E0B', opacity: 0.10 }} />
-        <div className="aurora-cloud" style={{ width: 380, height: 380, top: '50%', left: '45%', background: '#6D28D9', opacity: 0.08 }} />
-      </div>
-
-      {/* Sticky top header */}
-      <header className="sticky top-0 z-30 border-b border-stone-200 dark:border-white/8 bg-alabaster-50/90 dark:bg-obsidian-900/80 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl items-center gap-4 px-4 py-3 lg:px-6">
-          <Logo />
-
-          {/* Desktop workspace tabs */}
-          <nav className="ml-4 hidden items-center gap-1 md:flex">
-            {TABS.map((label, k) => (
-              <button
-                key={label}
-                onClick={() => setTab(k)}
-                className={`relative rounded-lg px-3 py-1.5 text-sm font-semibold transition-colors ${
-                  tab === k ? 'text-emerald2-600 dark:text-emerald-300' : 'text-soft hover:text-ink dark:hover:text-white'
-                }`}
+    <div className="app-shell">
+      <header className="topbar">
+        <div className="brand">
+          <Button
+            variant="ghost"
+            className="h-auto p-0 hover:bg-transparent"
+            onClick={() => navigate(0)}
+            aria-label="Cadence home"
+          >
+            <Emblem className="brand-emblem" />
+            <span className="wordmark">CADENCE</span>
+          </Button>
+          <div className="ml-2 hidden min-[1200px]:block">
+            <span className="brand-sync" title="Sample Tally status; live connection pending">
+              <span className="status-dot" />
+              Tally Sync: Active
+            </span>
+          </div>
+        </div>
+        <nav className="path-nav" aria-label="Collections journey">
+          {ROOMS.map((name, index) => (
+            <div className="flex items-center gap-1" key={name}>
+              <Button
+                variant="path"
+                className="path-link"
+                data-current={room === index + 1}
+                aria-current={room === index + 1 ? "step" : undefined}
+                onClick={() => navigate(index + 1)}
               >
-                {label}
-                {label === 'Matching' && badge > 0 && (
-                  <span className="ml-1.5 rounded-full bg-red-500 px-1.5 text-[10px] font-bold text-white">{badge}</span>
-                )}
-                {tab === k && <motion.span layoutId="tab-underline" className="absolute inset-x-2 -bottom-[1px] h-0.5 rounded-full bg-emerald2-500 dark:bg-emerald-400" />}
-              </button>
-            ))}
-          </nav>
-
-          <div className="ml-auto flex items-center gap-2.5">
-            <LangDropdown />
-            <ThemeToggle />
+                <span className="path-number">{index + 1}</span>
+                {name}
+              </Button>
+              {index < 3 && <ArrowRight className="path-arrow" />}
+            </div>
+          ))}
+        </nav>
+        <div className="top-actions">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" className="language-trigger">
+                <Globe2 size={13} />
+                {language}
+                <ChevronDown size={11} />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {LANGUAGES.map((item) => (
+                <DropdownMenuItem key={item} onSelect={() => setLanguage(item)}>
+                  {item}
+                  {language === item && <CheckCheck className="ml-auto text-primary" />}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <span className="top-divider" />
+          <div className="theme-switch" aria-label="Color theme">
+            <Button
+              variant="ghost"
+              size="icon"
+              title="Royal Ledger · light theme"
+              aria-label="Light theme"
+              aria-pressed={!dark}
+              data-active={!dark}
+              onClick={() => setDark(false)}
+            >
+              <Sun size={14} />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              title="Midnight Sovereign · dark theme"
+              aria-label="Dark theme"
+              aria-pressed={dark}
+              data-active={dark}
+              onClick={() => setDark(true)}
+            >
+              <Moon size={14} />
+            </Button>
           </div>
         </div>
       </header>
-
-      {/* Main content — shifts right on desktop when drawer is open */}
-      <main
-        className={`relative mx-auto max-w-6xl px-4 py-6 pb-28 md:pb-8 lg:px-6 transition-[margin] duration-300 ease-out ${
-          drawerOpen ? 'lg:mr-[480px]' : 'lg:mr-0'
-        }`}
-      >
-        <Screen />
+      {room === 0 ? (
+        <main className="threshold room-enter">
+          <div className="threshold-seal">
+            <Emblem />
+          </div>
+          <div className="eyebrow">ABC DISTRIBUTORS · {day}</div>
+          <h1>
+            Cadence — Collections,
+            <br />
+            <em>on rhythm.</em>
+          </h1>
+          <p className="welcome-summary">
+            <span className="money">{lakhs(LEDGER.outstanding - collectedExtra)}</span> outstanding
+            across your shops<span className="summary-dot">·</span>
+            <span className="money">{lakhs(LEDGER.collected + collectedExtra)}</span> collected
+            today.
+          </p>
+          <div className="threshold-concierge">
+            <form
+              className="ask-entry"
+              onSubmit={(event) => {
+                event.preventDefault();
+                openAsk(ask);
+              }}
+            >
+              <Sparkles />
+              <input
+                aria-label="Ask Cadence from Threshold"
+                placeholder="Ask Cadence. Let’s find your next move."
+                value={ask}
+                onChange={(event) => setAsk(event.target.value)}
+                onFocus={() => {
+                  if (!ask) openAsk();
+                }}
+              />
+              <Button type="submit" size="icon" aria-label="Open Ask Cadence" title="Ask Cadence">
+                <ArrowUpRight />
+              </Button>
+            </form>
+            <div className="prompt-row">
+              <Button
+                variant="suggestion"
+                onClick={() => openAsk("Whom should Meena call first tonight?")}
+              >
+                Who should we call first?
+              </Button>
+              <Button
+                variant="suggestion"
+                onClick={() => openAsk("Draft a polite reminder for Ganesh Provisions")}
+              >
+                Draft a gentle reminder
+              </Button>
+              <Button
+                variant="suggestion"
+                onClick={() => openAsk("Simulate UPI payment for Invoice 1042")}
+              >
+                Match a payment
+              </Button>
+            </div>
+          </div>
+          <Button variant="royal" className="step-inside" onClick={() => navigate(1)}>
+            Step Inside
+            <ArrowRight />
+          </Button>
+          <p className="threshold-note">One thing at a time. A little more in harmony.</p>
+          <section className="journey-preview" aria-label="Your four rooms">
+            {PREVIEWS.map(({ title, subtitle, icon: Icon }) => (
+              <div className="journey-item" key={title}>
+                <Icon />
+                <div>
+                  <h3>{title}</h3>
+                  <p>{subtitle}</p>
+                </div>
+              </div>
+            ))}
+          </section>
+        </main>
+      ) : null}
+      <main className="room" hidden={room === 0}>
+        <div hidden={room !== 1} className="room-enter">
+          <Pulse next={() => navigate(2)} collectedExtra={collectedExtra} />
+        </div>
+        <div hidden={room !== 2} className="room-enter">
+          <CallFirst
+            next={() => navigate(3)}
+            onLogPayment={(value) => setCollectedExtra((old) => old + value)}
+          />
+        </div>
+        <div hidden={room !== 3} className="room-enter">
+          <ShopWhatsApp
+            language={language}
+            next={() => navigate(4)}
+            payment={payment}
+            onPay={simulatePayment}
+          />
+        </div>
+        <div hidden={room !== 4} className="room-enter">
+          <AutoMatch payment={payment} home={() => navigate(0)} />
+        </div>
       </main>
-
-      {/* Mobile fixed bottom tab bar */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 flex border-t border-stone-200 dark:border-white/8 bg-alabaster-50/95 dark:bg-obsidian-900/90 backdrop-blur-xl md:hidden">
-        {TABS.map((label, k) => (
-          <button
-            key={label}
-            onClick={() => setTab(k)}
-            className={`relative flex flex-1 flex-col items-center gap-0.5 py-2.5 text-xs font-semibold transition-colors ${
-              tab === k ? 'text-emerald2-600 dark:text-emerald-300' : 'text-soft'
-            }`}
-          >
-            {label}
-            {label === 'Matching' && badge > 0 && (
-              <span className="absolute right-1/4 top-1 rounded-full bg-red-500 px-1.5 text-[9px] font-bold text-white">{badge}</span>
-            )}
-            {tab === k && <motion.span layoutId="mobile-tab-bar" className="absolute inset-x-3 -top-[1px] h-0.5 rounded-full bg-emerald2-500 dark:bg-emerald-400" />}
-          </button>
-        ))}
-      </nav>
-
-      <CadenceAgent tab={tab} onNavigate={setTab} open={drawerOpen} onOpenChange={setDrawerOpen} />
+      <footer className="page-footer">
+        <span>Sample ledger · Live Tally connection pending</span>
+        <span className="footer-signature">
+          <Emblem />
+          Considered collections. Lasting relationships.
+        </span>
+        <span>ABC Distributors</span>
+      </footer>
+      {room !== 0 && (
+        <Button variant="royal" className="floating-ask" onClick={() => openAsk()}>
+          <Sparkles />
+          Ask Cadence
+        </Button>
+      )}
+      <Concierge
+        open={aiOpen}
+        onOpenChange={setAiOpen}
+        initialPrompt={prompt}
+        language={language}
+        onLanguageChange={setLanguage}
+        onSimulatePayment={simulatePayment}
+        appContext={{
+          room: room === 0 ? "Threshold" : ROOMS[room - 1],
+          sampleLedger: true,
+          outstanding: LEDGER.outstanding - collectedExtra,
+          collectedToday: LEDGER.collected + collectedExtra,
+          invoice1042: { amount: 36500, paymentReceived: payment },
+        }}
+      />
     </div>
-  );
-}
-
-export default function App() {
-  return (
-    <ToastProvider>
-      <AppContent />
-    </ToastProvider>
   );
 }

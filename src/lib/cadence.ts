@@ -1,108 +1,141 @@
-import type { State } from '../types';
-import { balance } from './matching';
-import { daysOverdue } from './format';
-import type { SessionEntry } from './sessions';
-import { memoryContext, type MemoryChip } from './memory';
-
-export type CadenceCommand =
-  | { type: 'navigate'; tab: 'owner' | 'accountant' | 'shop' | 'matching' }
-  | { type: 'filter_aging'; bucket: '0-30' | '31-60' | '60+' }
-  | { type: 'draft_reminder'; shopName: string; lang: 'en' | 'kn' | 'ta' | 'ml'; tone?: 'friendly' | 'firm' | 'festival' }
-  | { type: 'upsert_invoice'; shop: string; invoiceNo: string; invoiceDate: string; dueDate: string; amount: number }
-  | { type: 'run_match' }
-  | { type: 'summarize' }
-  | { type: 'record_payment'; shop: string; amount: number; method: 'cash' | 'upi' | 'bank' }
-  | { type: 'business_insights' }
-  | { type: 'switch_model'; model: string };
-
-export interface CadenceAgentResponse {
-  success: boolean;
-  offline?: boolean;
-  reply: string;
-  commands: CadenceCommand[];
-  model?: string;
-  switchedModel?: string;
-  durationMs?: number;
+export const THREAD_LIMIT = 10;
+export type Language = "English" | "ಕನ್ನಡ" | "தமிழ்" | "മലയാളം";
+export const LANGUAGES: Language[] = ["English", "ಕನ್ನಡ", "தமிழ்", "മലയാളം"];
+export type Message = { id: string; role: "user" | "assistant"; content: string };
+export type Thread = { id: string; title: string; messages: Message[]; createdAt: number };
+export type Memory = { id: string; content: string; updatedAt: number };
+export type IntelligenceSettings = { tone: string; language: Language; autoMemory: boolean };
+export const DEFAULT_SETTINGS: IntelligenceSettings = {
+  tone: "Warm & professional",
+  language: "English",
+  autoMemory: true,
+};
+export const SUGGESTIONS = [
+  "Whom should Meena call first tonight?",
+  "Draft Kannada reminder for Ganesh Provisions",
+  "Simulate UPI payment for Invoice 1042",
+];
+export function greeting(hour: number): string {
+  if (hour >= 5 && hour < 8) return "What's up, early bird?";
+  if (hour >= 8 && hour < 12) return "Good morning, boss.";
+  if (hour >= 12 && hour < 23) return "Where should we start?";
+  return "Still awake, nightbird?";
 }
-
-export const GROQ_MODELS = [
-  { id: 'openai/gpt-oss-20b', name: 'GPT-OSS 20B (Ultra-fast ~500 t/s)' },
-  { id: 'openai/gpt-oss-120b', name: 'GPT-OSS 120B (Flagship Reasoning)' },
-  { id: 'qwen/qwen3.8-27b', name: 'Qwen 3.8 27B (Multilingual)' },
+export function addThread(threads: Thread[], thread: Thread): Thread[] {
+  return [thread, ...threads.filter((item) => item.id !== thread.id)]
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .slice(0, THREAD_LIMIT);
+}
+export function extractMemories(text: string, existing: Memory[], now = Date.now()): Memory[] {
+  const facts = text
+    .split(/(?<=[.!?])\s+|\n/)
+    .map((line) => line.trim())
+    .filter((line) =>
+      /promis|prefer|credit|rule|paid|payment|remind|language|remember|call.*(?:on|at)/i.test(line),
+    );
+  return facts.reduce<Memory[]>((memories, content, index) => {
+    const found = memories.find((memory) => memory.content.toLowerCase() === content.toLowerCase());
+    return found ? memories : [...memories, { id: `${now}-${index}`, content, updatedAt: now }];
+  }, existing);
+}
+export const LEDGER = {
+  outstanding: 4860000,
+  collected: 240000,
+  aging: [3120000, 1240000, 500000],
+};
+export const SHOPS = [
+  { name: "Lakshmi Stores", amount: 180000, days: 52, note: "Promised 25 Nov", status: "warning" },
+  { name: "Ganesh Provisions", amount: 120000, days: 41, note: "No reply yet", status: "danger" },
+  {
+    name: "Annapoorna Traders",
+    amount: 90000,
+    days: 38,
+    note: "Part-paid ₹0.4 L",
+    status: "success",
+  },
+  { name: "Mahadev Agencies", amount: 70000, days: 33, note: "Reminder sent", status: "neutral" },
 ] as const;
-
-/** Compact ledger snapshot sent to the agent so it reasons over real data. */
-export function buildContext(state: State) {
-  const shops = state.shops.map((s) => {
-    const open = state.invoices.filter((i) => i.shop === s.name && balance(i) > 0);
-    const outstanding = open.reduce((a, i) => a + balance(i), 0);
-    return {
-      name: s.name,
-      status: s.status,
-      outstanding,
-      oldestDueDays: open.length ? Math.max(...open.map((i) => daysOverdue(i.due))) : 0,
-      openBills: open.length,
-      promisedDate: s.promised || undefined,
-      reminded: s.reminded || false,
-      askedCall: s.askedCall || false,
-    };
-  });
-
-  const totalOutstanding = shops.reduce((a, s) => a + s.outstanding, 0);
-  const collectedToday = state.payments
-    .filter((p) => p.state === 'matched' || p.state === 'confirmed')
-    .reduce((a, p) => a + p.amount, 0);
-  const recoveryRate = totalOutstanding > 0
-    ? Math.round((collectedToday / (collectedToday + totalOutstanding)) * 100)
-    : 0;
-
-  return {
-    today: '2026-11-23',
-    selectedShop: state.selectedShop || shops[0]?.name,
-    language: state.lang,
-    pendingPayments: state.payments.filter((p) => p.state === 'pending').length,
-    reviewPayments: state.payments.filter((p) => p.state === 'review').length,
-    totalOutstanding,
-    collectedToday,
-    recoveryRate,
-    shops,
-    activeModel: typeof localStorage !== 'undefined' ? localStorage.getItem('cadence_ai_model') || 'openai/gpt-oss-20b' : 'openai/gpt-oss-20b',
-  } as Record<string, unknown>;
+export function lakhs(value: number): string {
+  return `₹${(value / 100000).toFixed(1)} L`;
 }
-
-/** Build a compact conversation history from the session entries for multi-turn memory. */
-export function buildHistory(entries: SessionEntry[], maxTurns = 6): { role: 'user' | 'assistant'; content: string }[] {
-  const recent = entries.slice(-maxTurns);
-  const history: { role: 'user' | 'assistant'; content: string }[] = [];
-  for (const e of recent) {
-    history.push({ role: 'user', content: e.prompt });
-    history.push({ role: 'assistant', content: e.reply });
-  }
-  return history;
-}
-
-export async function askCadence(params: {
-  prompt: string;
-  state: State;
-  model?: string;
-  history?: SessionEntry[];
-  memory?: MemoryChip[];
-}): Promise<CadenceAgentResponse | null> {
+export const WHATSAPP: Record<
+  Language,
+  { message: string; pay: string; date: string; call: string; greeting: string }
+> = {
+  English: {
+    greeting: "Hello, Lakshmi Stores 👋",
+    message:
+      "A gentle reminder from ABC Distributors: Invoice #1042 for ₹36,500 was due on 25 Nov. Please let us know when you can make the payment. Thank you for your continued partnership.",
+    pay: "Pay with UPI",
+    date: "I will pay on a date",
+    call: "Please call me",
+  },
+  ಕನ್ನಡ: {
+    greeting: "ನಮಸ್ಕಾರ, ಲಕ್ಷ್ಮಿ ಸ್ಟೋರ್ಸ್ 👋",
+    message:
+      "ABC Distributors ನಿಂದ ಸೌಜನ್ಯದ ಜ್ಞಾಪನೆ: ₹36,500 ಮೊತ್ತದ ಇನ್‌ವಾಯ್ಸ್ #1042 ಪಾವತಿ ದಿನಾಂಕ 25 ನವೆಂಬರ್. ನೀವು ಯಾವಾಗ ಪಾವತಿಸಬಹುದು ಎಂದು ತಿಳಿಸಿ. ನಿಮ್ಮ ಸಹಕಾರಕ್ಕೆ ಧನ್ಯವಾದಗಳು.",
+    pay: "UPI ಮೂಲಕ ಪಾವತಿಸಿ",
+    date: "ಪಾವತಿ ದಿನಾಂಕ ತಿಳಿಸುತ್ತೇನೆ",
+    call: "ದಯವಿಟ್ಟು ಕರೆ ಮಾಡಿ",
+  },
+  தமிழ்: {
+    greeting: "வணக்கம், லட்சுமி ஸ்டோர்ஸ் 👋",
+    message:
+      "ABC Distributors இலிருந்து அன்பான நினைவூட்டல்: ₹36,500 தொகைக்கான விலைப்பட்டியல் #1042 நவம்பர் 25 அன்று செலுத்த வேண்டியது. எப்போது செலுத்த முடியும் என்பதைத் தெரிவிக்கவும். உங்கள் ஒத்துழைப்புக்கு நன்றி.",
+    pay: "UPI மூலம் செலுத்துங்கள்",
+    date: "செலுத்தும் தேதியை கூறுகிறேன்",
+    call: "தயவுசெய்து அழைக்கவும்",
+  },
+  മലയാളം: {
+    greeting: "നമസ്കാരം, ലക്ഷ്മി സ്റ്റോഴ്സ് 👋",
+    message:
+      "ABC Distributors-ൽ നിന്നുള്ള സൗഹൃദ ഓർമ്മപ്പെടുത്തൽ: ₹36,500 ന്റെ ഇൻവോയ്സ് #1042 നവംബർ 25-ന് അടയ്ക്കേണ്ടതായിരുന്നു. എപ്പോൾ പണമടയ്ക്കാൻ കഴിയുമെന്ന് അറിയിക്കുക. നിങ്ങളുടെ സഹകരണത്തിന് നന്ദി.",
+    pay: "UPI വഴി അടയ്ക്കുക",
+    date: "അടയ്ക്കുന്ന തീയതി അറിയിക്കാം",
+    call: "ദയവായി വിളിക്കുക",
+  },
+};
+export function readStored<T>(
+  key: string,
+  fallback: T,
+  validate: (value: unknown) => value is T,
+): T {
   try {
-    const res = await fetch('/api/cadence/agent', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        prompt: params.prompt,
-        context: buildContext(params.state),
-        memory: params.memory ? memoryContext(params.memory) : '',
-        model: params.model,
-        history: params.history ? buildHistory(params.history) : [],
-      }),
-    });
-    if (!res.ok) return null;
-    return await res.json();
+    const value: unknown = JSON.parse(localStorage.getItem(key) ?? "null");
+    return validate(value) ? value : fallback;
   } catch {
-    return null;
+    return fallback;
   }
 }
+export const isThreads = (value: unknown): value is Thread[] =>
+  Array.isArray(value) &&
+  value.every(
+    (t) =>
+      typeof t?.id === "string" &&
+      typeof t?.title === "string" &&
+      typeof t?.createdAt === "number" &&
+      Array.isArray(t?.messages) &&
+      t.messages.every(
+        (m: Message) =>
+          typeof m?.id === "string" &&
+          (m?.role === "user" || m?.role === "assistant") &&
+          typeof m?.content === "string",
+      ),
+  );
+export const isMemories = (value: unknown): value is Memory[] =>
+  Array.isArray(value) &&
+  value.every(
+    (m) =>
+      typeof m?.id === "string" &&
+      typeof m?.content === "string" &&
+      typeof m?.updatedAt === "number",
+  );
+export const isSettings = (value: unknown): value is IntelligenceSettings =>
+  typeof value === "object" &&
+  value !== null &&
+  "tone" in value &&
+  typeof value.tone === "string" &&
+  "language" in value &&
+  LANGUAGES.includes(value.language as Language) &&
+  "autoMemory" in value &&
+  typeof value.autoMemory === "boolean";
