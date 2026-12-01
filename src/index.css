@@ -1376,11 +1376,222 @@
   }
 }
 @media (max-width: 640px) {
-  .topbar {
-    margin: 0 6%;
-    min-height: 82px;
-    padding: 16px 0 12px;
+  /* Motion + rendering feel on touch devices */
+  html {
+    -webkit-text-size-adjust: 100%;
   }
+  body {
+    -webkit-tap-highlight-color: transparent;
+  }
+  button,
+  input,
+  select,
+  textarea,
+  a {
+    touch-action: manipulation;
+  }
+  /* Full-screen immersive workspace on phones */
+  .ai-workspace {
+    inset: 0;
+    top: 0;
+    width: 100%;
+    height: 100dvh;
+    border-radius: 0;
+  }
+  .ai-sidebar {
+    position: absolute;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    z-index: 5;
+    width: min(280px, 82vw);
+    box-shadow: var(--shadow-concierge);
+  }
+  .ai-top {
+    min-height: 60px;
+    padding: 10px 15px;
+  }
+  /* Composer must stay above the mobile keyboard */
+  .ai-composer-wrap {
+    padding: 10px 12px max(19px, env(safe-area-inset-bottom));
+  }
+  .ai-composer textarea {
+    font-size: 16px; /* prevents iOS zoom-on-focus */
+  }
+  .ai-messages {
+    padding: 20px 16px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .chat-message[data-role="user"] {
+    margin-left: 24px;
+  }
+  .attachment-preview img {
+    width: 44px;
+    height: 44px;
+  }
+  .model-trigger {
+    font-size: 8px;
+    padding: 0 8px;
+  }
+  .ai-suggestions button {
+    min-height: 48px; /* comfortable touch targets */
+  }
+  .floating-ask {
+    bottom: max(16px, env(safe-area-inset-bottom));
+    right: 16px;
+    height: 44px;
+    font-size: 11px;
+    padding: 0 18px;
+  }
+  /* Top bar: keep actions reachable, nav scrollable not wrapped */
+  .topbar {
+    margin: 0 5%;
+    min-height: 64px;
+    padding: 12px 0 10px;
+  }
+  .path-nav {
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    padding-top: 10px;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .path-nav::-webkit-scrollbar {
+    display: none;
+  }
+  .path-link {
+    white-space: nowrap;
+  }
+  .path-arrow {
+    flex-shrink: 0;
+  }
+  .theme-switch button {
+    height: 32px;
+    width: 32px;
+  }
+  .theme-switch button svg {
+    width: 15px;
+  }
+  .language-trigger {
+    font-size: 10px;
+    height: 32px;
+  }
+  .top-actions button {
+    touch-action: manipulation;
+  }
+  /* Home (Threshold) */
+  .threshold {
+    padding: 22px 18px 30px;
+  }
+  .threshold h1 {
+    font-size: 34px;
+    margin: 15px 0;
+  }
+  .welcome-summary {
+    font-size: 11px;
+    max-width: 100%;
+  }
+  .welcome-summary .money {
+    font-size: 11px;
+  }
+  .ask-entry {
+    min-height: 52px;
+  }
+  .ask-entry input {
+    font-size: 16px; /* prevents iOS zoom-on-focus */
+  }
+  .prompt-row {
+    gap: 6px;
+  }
+  .prompt-row button {
+    font-size: 9px;
+    padding: 0 12px;
+    height: 34px; /* comfortable touch targets */
+  }
+  .journey-preview {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .journey-item h3 {
+    font-size: 16px;
+  }
+  .journey-item p {
+    font-size: 9px;
+  }
+  .page-footer {
+    flex-wrap: wrap;
+    justify-content: center;
+    text-align: center;
+    gap: 4px 12px;
+    padding: 14px 0;
+  }
+  /* Rooms */
+  .room {
+    width: calc(100% - 32px);
+    padding: 28px 0 90px; /* bottom clearance for the floating Ask button */
+  }
+  .room-heading h1 {
+    font-size: 32px;
+  }
+  .room-kpis {
+    flex-wrap: wrap;
+    gap: 18px 24px;
+    justify-content: flex-start;
+    margin-bottom: 28px;
+  }
+  .kpi-value {
+    font-size: 24px;
+  }
+  .aging-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  .aging-pillar {
+    height: auto;
+    min-height: 96px;
+    padding: 16px 14px;
+  }
+  .shop-card {
+    padding: 16px 13px;
+  }
+  .shop-actions button {
+    font-size: 10px;
+    padding: 0 12px;
+    height: 32px;
+  }
+  .room-footer {
+    gap: 10px;
+  }
+  .room-footer .royal {
+    height: 44px;
+    padding: 0 20px;
+  }
+  .reconcile {
+    gap: 22px;
+  }
+  .match-row {
+    grid-template-columns: 1fr;
+    justify-items: stretch;
+  }
+  .match-row svg {
+    transform: rotate(90deg);
+    justify-self: center;
+  }
+  .receipt,
+  .invoice {
+    padding: 16px 13px;
+  }
+  /* Settings & other dialogs fit small screens */
+  .ai-workspace + * .settings-fields {
+    gap: 16px;
+  }
+  .settings-fields {
+    gap: 16px;
+  }
+  .vault-list {
+    max-height: 40vh;
+  }
+  /* Retained fine-tuning from the previous mobile pass */
   .wordmark {
     font-size: 20px;
     letter-spacing: 2px;
@@ -1394,41 +1605,16 @@
   .top-actions {
     gap: 9px;
   }
-  .language-trigger {
-    font-size: 9px;
+  .top-divider {
+    display: none;
   }
   .language-trigger > svg:first-child {
     display: none;
   }
-  .top-divider {
-    display: none;
-  }
-  .theme-switch button {
-    height: 24px;
-    width: 24px;
-  }
-  .theme-switch button svg {
-    width: 13px;
-  }
-  .path-nav {
-    gap: 3px;
-    padding-top: 12px;
-  }
-  .path-link {
-    gap: 5px;
-    padding: 2px;
-    font-size: 8px;
-  }
   .path-number {
-    width: 16px;
-    height: 16px;
-    font-size: 8px;
-  }
-  .path-arrow {
-    width: 8px;
-  }
-  .threshold {
-    padding: 26px 21px 28px;
+    width: 18px;
+    height: 18px;
+    font-size: 9px;
   }
   .threshold-seal {
     width: 66px;
@@ -1442,51 +1628,14 @@
     font-size: 8px;
     letter-spacing: 1.8px;
   }
-  .threshold h1 {
-    font-size: 42px;
-    margin: 17px 0;
-    line-height: 1.08;
-  }
-  .welcome-summary {
-    font-size: 10px;
-    max-width: 285px;
-  }
-  .welcome-summary .money {
-    font-size: 10px;
-  }
   .summary-dot {
     margin: 0 4px;
   }
   .threshold-concierge {
     margin-top: 23px;
   }
-  .ask-entry {
-    min-height: 57px;
-    padding-left: 13px;
-    gap: 8px;
-  }
-  .ask-entry input {
-    font-size: 11px;
-  }
-  .ask-entry > svg {
-    width: 19px;
-  }
-  .prompt-row {
-    gap: 5px;
-  }
-  .prompt-row button {
-    font-size: 8px;
-    padding: 0 9px;
-    height: 27px;
-  }
   .step-inside {
     margin-top: 21px;
-  }
-  .journey-preview {
-    margin-top: 27px;
-    grid-template-columns: repeat(2, 1fr);
-    row-gap: 23px;
-    padding-top: 22px;
   }
   .journey-item {
     padding: 0 13px;
@@ -1495,168 +1644,64 @@
   .journey-item:nth-child(3) {
     border-left: 0;
   }
-  .journey-item h3 {
-    font-size: 18px;
-  }
-  .journey-item p {
-    font-size: 8px;
-  }
-  .page-footer {
-    margin: 0 6%;
-    font-size: 8px;
-    min-height: 62px;
-  }
-  .footer-signature {
-    display: none;
-  }
-  .room {
-    width: calc(100% - 40px);
-    padding: 38px 0;
-  }
   .room-heading {
-    margin-bottom: 32px;
-  }
-  .room-heading h1 {
-    font-size: 41px;
+    margin-bottom: 28px;
   }
   .room-heading p {
-    font-size: 10px;
+    font-size: 11px;
     line-height: 1.8;
   }
-  .room-kpis {
-    gap: 25px;
-    justify-content: space-between;
-    margin-bottom: 34px;
-  }
-  .kpi-value {
-    font-size: 28px;
-  }
   .kpi-label {
-    font-size: 9px;
+    font-size: 10px;
   }
   .kpi-foot {
-    font-size: 8px;
-  }
-  .aging-grid {
-    gap: 9px;
-  }
-  .aging-pillar {
-    height: 150px;
-    padding: 14px 10px;
+    font-size: 9px;
   }
   .aging-pillar .money {
-    font-size: 16px;
+    font-size: 17px;
   }
   .aging-pillar .aging-label {
-    font-size: 9px;
+    font-size: 10px;
   }
   .aging-pillar svg {
     right: 10px;
     top: 15px;
-    width: 13px;
+    width: 14px;
   }
   .aging-detail {
-    font-size: 10px;
+    font-size: 11px;
     line-height: 1.8;
-  }
-  .room-footer {
-    flex-wrap: wrap;
-    margin-top: 28px;
-  }
-  .room-footer .royal {
-    padding: 0 17px;
-  }
-  .shop-card {
-    padding: 18px 15px;
   }
   .shop-select {
     gap: 8px;
   }
   .shop-index {
-    width: 17px;
-    font-size: 9px;
+    width: 18px;
+    font-size: 10px;
   }
   .shop-name {
-    font-size: 21px;
+    font-size: 20px;
   }
   .shop-note {
-    font-size: 8px;
+    font-size: 9px;
   }
   .shop-amount {
-    font-size: 14px;
+    font-size: 15px;
   }
   .shop-actions {
     margin-left: 0;
-    gap: 5px;
-  }
-  .shop-actions button {
-    font-size: 9px;
-    padding: 0 9px;
+    gap: 6px;
   }
   .shop-action-status {
     padding-left: 0;
-  }
-  .reconcile {
-    grid-template-columns: 1fr;
-    gap: 27px;
+    font-size: 10px;
   }
   .check-area {
     border-left: 0;
     padding-left: 0;
   }
-  .match-row {
-    gap: 6px;
-    grid-template-columns: 1fr 24px 1fr;
-  }
-  .receipt,
-  .invoice {
-    padding: 15px 11px;
-  }
-  .floating-ask {
-    bottom: 16px;
-    right: 16px;
-    height: 38px;
-    font-size: 10px;
-    padding: 0 15px;
-  }
-  .ai-workspace {
-    inset: 0;
-    width: 100%;
-    border-radius: 0;
-  }
-  .ai-sidebar {
-    position: absolute;
-    top: 0;
-    left: 0;
-    bottom: 0;
-    z-index: 5;
-    width: 210px;
-    box-shadow: var(--shadow-concierge);
-  }
-  .ai-top {
-    min-height: 68px;
-    padding-left: 15px;
-  }
-  .ai-empty {
-    padding: 22px;
-  }
-  .ai-empty h3 {
-    font-size: 33px;
-  }
-  .ai-empty p {
-    font-size: 9px;
-  }
-  .ai-suggestions {
-    margin-top: 24px;
-  }
-  .ai-composer-wrap {
-    padding: 12px 15px 19px;
-  }
-  .ai-messages {
-    padding: 25px 18px;
-  }
-  .chat-message {
-    font-size: 11px;
+  .footer-signature {
+    display: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {
