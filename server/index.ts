@@ -25,24 +25,6 @@ const VALID_MODELS = Object.keys(MODEL_MAP);
 const resolveGroqModel = (selected: string) => MODEL_MAP[selected] ?? selected;
 
 const groq = groqApiKey ? new Groq({ apiKey: groqApiKey }) : null;
-let visionModelCache: { expiresAt: number; candidates: string[] } | null = null;
-
-async function getVisionModelCandidates(): Promise<string[]> {
-  if (visionModelCache && visionModelCache.expiresAt > Date.now()) {
-    if (!visionModelCache.candidates.length) {
-      throw new Error('Groq returned no vision-capable models.');
-    }
-    return visionModelCache.candidates;
-  }
-
-  const { data } = await groq!.models.list();
-  const candidates = data
-    .map((model) => model.id)
-    .filter((id) => /vl|vision|scout|maverick|pixtral|llava/i.test(id));
-  visionModelCache = { candidates, expiresAt: Date.now() + 10 * 60 * 1000 };
-  if (!candidates.length) throw new Error('Groq returned no vision-capable models.');
-  return candidates;
-}
 
 // In dev, non-/api requests hitting this port (e.g. from the preview panel) are
 // forwarded to the Vite dev server so the frontend renders instead of "Cannot GET /".
@@ -441,8 +423,18 @@ app.post('/api/cadence/agent', async (req, res) => {
     messages.push({ role: 'user', content: turnText });
   }
 
+  let activeModelIds: string[] = [];
   try {
-    const candidates = image ? await getVisionModelCandidates() : [groqModel];
+    let candidates = [groqModel];
+    if (image) {
+      const { data } = await groq!.models.list();
+      activeModelIds = data.map((model) => model.id);
+      candidates = activeModelIds.filter(
+        (id) =>
+          /vl|vision|multimodal|qwen|llama-4|pixtral|llava|gemma/i.test(id) &&
+          !/whisper|tts|guard|embed/i.test(id),
+      );
+    }
     let parsed: any;
     let lastErr: any;
     for (const candidate of candidates) {
@@ -491,12 +483,13 @@ app.post('/api/cadence/agent', async (req, res) => {
       }
     }
     if (!parsed && image) {
+      if (!lastErr) lastErr = new Error('Groq returned no vision-capable models.');
       const errorMessage =
         typeof lastErr?.message === 'string' ? lastErr.message : String(lastErr || 'Unknown error');
       return res.status(200).json({
         success: true,
         offline: true,
-        reply: `Vision error: ${errorMessage}`,
+        reply: `Vision error: ${errorMessage} Active Groq model IDs: ${activeModelIds.join(', ') || '(none)'}`,
       });
     }
     if (!parsed) throw lastErr;
@@ -528,7 +521,7 @@ app.post('/api/cadence/agent', async (req, res) => {
       return res.status(200).json({
         success: true,
         offline: true,
-        reply: `Vision error: ${errorMessage}`,
+        reply: `Vision error: ${errorMessage} Active Groq model IDs: ${activeModelIds.join(', ') || '(none)'}`,
       });
     }
     res.status(500).json({ error: err.message || 'Cadence agent failed' });

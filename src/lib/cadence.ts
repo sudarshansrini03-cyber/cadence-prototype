@@ -1,7 +1,14 @@
 export const THREAD_LIMIT = 10;
 export type Language = "English" | "ಕನ್ನಡ" | "தமிழ்" | "മലയാളം";
 export const LANGUAGES: Language[] = ["English", "ಕನ್ನಡ", "தமிழ்", "മലയാളം"];
-export type Message = { id: string; role: "user" | "assistant"; content: string; image?: string };
+export type Message = {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  image?: string;
+  thumbnail?: string;
+  hasImage?: boolean;
+};
 export type Thread = { id: string; title: string; messages: Message[]; createdAt: number };
 export type Memory = { id: string; content: string; updatedAt: number };
 export type IntelligenceSettings = { tone: string; language: Language; autoMemory: boolean };

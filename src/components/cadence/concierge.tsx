@@ -62,7 +62,7 @@ const LANG_MAP: Record<string, Language> = {
   ta: "தமிழ்",
   ml: "മലയാളം",
 };
-type Attachment = { name: string; dataUrl: string };
+type Attachment = { name: string; dataUrl: string; thumbnail?: string };
 const MAX_IMAGE_DATA_URL_LENGTH = 300 * 1024;
 
 function readBlobAsDataUrl(blob: Blob): Promise<string> {
@@ -74,7 +74,21 @@ function readBlobAsDataUrl(blob: Blob): Promise<string> {
   });
 }
 
-async function compressImage(file: File): Promise<string> {
+async function canvasToDataUrl(canvas: HTMLCanvasElement, quality: number): Promise<string> {
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(
+      (result) =>
+        result
+          ? resolve(result)
+          : reject(new Error("The selected image could not be compressed.")),
+      "image/jpeg",
+      quality,
+    );
+  });
+  return readBlobAsDataUrl(blob);
+}
+
+async function compressImage(file: File): Promise<{ image: string; thumbnail: string }> {
   const image = new Image();
   const imageUrl = URL.createObjectURL(file);
   try {
@@ -94,18 +108,19 @@ async function compressImage(file: File): Promise<string> {
       canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
       canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
       context.drawImage(image, 0, 0, canvas.width, canvas.height);
-      const blob = await new Promise<Blob>((resolve, reject) => {
-        canvas.toBlob(
-          (result) =>
-            result
-              ? resolve(result)
-              : reject(new Error("The selected image could not be compressed.")),
-          "image/jpeg",
-          quality,
+      const dataUrl = await canvasToDataUrl(canvas, quality);
+      if (dataUrl.length < MAX_IMAGE_DATA_URL_LENGTH) {
+        const thumbnailScale = Math.min(
+          1,
+          180 / image.naturalWidth,
+          180 / image.naturalHeight,
         );
-      });
-      const dataUrl = await readBlobAsDataUrl(blob);
-      if (dataUrl.length < MAX_IMAGE_DATA_URL_LENGTH) return dataUrl;
+        canvas.width = Math.max(1, Math.round(image.naturalWidth * thumbnailScale));
+        canvas.height = Math.max(1, Math.round(image.naturalHeight * thumbnailScale));
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        const thumbnail = await canvasToDataUrl(canvas, 0.65);
+        return { image: dataUrl, thumbnail };
+      }
 
       if (quality > 0.4) {
         quality = Math.max(0.4, quality - 0.1);
@@ -237,10 +252,14 @@ export function Concierge({
   async function readFile(file: File) {
     setUploadError("");
     try {
-      const dataUrl = file.type.startsWith("image/")
+      const attachment = file.type.startsWith("image/")
         ? await compressImage(file)
-        : await readBlobAsDataUrl(file);
-      setAttachment({ name: file.name, dataUrl });
+        : { image: await readBlobAsDataUrl(file) };
+      setAttachment({
+        name: file.name,
+        dataUrl: attachment.image,
+        ...("thumbnail" in attachment ? { thumbnail: attachment.thumbnail } : {}),
+      });
       if (file.type.startsWith("image/")) {
         setModel(MODEL_LABEL["qwen3.8-27b"]);
       }
@@ -327,7 +346,17 @@ export function Concierge({
     const updated: Thread = {
       ...thread,
       title: thread.messages.length ? thread.title : (content || attachment?.name || "New conversation").slice(0, 38),
-      messages: [...thread.messages, { id: crypto.randomUUID(), role: "user", content: content || `Analyzed screenshot: ${attachment?.name}`, image: imageDataUrl ?? undefined }],
+      messages: [
+        ...thread.messages,
+        {
+          id: crypto.randomUUID(),
+          role: "user",
+          content: content || `Analyzed screenshot: ${attachment?.name}`,
+          image: imageDataUrl ?? undefined,
+          thumbnail: attachment?.thumbnail,
+          hasImage: Boolean(attachment?.thumbnail),
+        },
+      ],
     };
     setThreads((old) =>
       old.some((item) => item.id === thread.id)
@@ -538,7 +567,18 @@ export function Concierge({
                         Cadence
                       </div>
                     )}
-                    {message.image && <img className="chat-image" src={message.image} alt="Attached screenshot" />}
+                    {(message.image || message.thumbnail) && (
+                      <img
+                        className="chat-image"
+                        src={message.image || message.thumbnail}
+                        alt="Attached screenshot"
+                      />
+                    )}
+                    {message.hasImage && !message.image && !message.thumbnail && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-muted px-3 py-1 text-xs text-muted-foreground">
+                        📷 Image attachment
+                      </span>
+                    )}
                     {message.role === "assistant" ? (
                       <div className="chat-markdown">
                         <ReactMarkdown remarkPlugins={[remarkGfm]}>
