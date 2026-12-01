@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import {
   ArrowUp,
   ArrowUpRight,
@@ -451,7 +453,15 @@ export function Concierge({
                       </div>
                     )}
                     {message.image && <img className="chat-image" src={message.image} alt="Attached screenshot" />}
-                    {message.content}
+                    {message.role === "assistant" ? (
+                      <div className="chat-markdown">
+                        <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                          {message.content}
+                        </ReactMarkdown>
+                      </div>
+                    ) : (
+                      message.content
+                    )}
                   </div>
                 ))}
                 {pending && (

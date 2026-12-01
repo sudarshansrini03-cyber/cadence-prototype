@@ -332,7 +332,7 @@ app.post('/api/cadence/agent', async (req, res) => {
   // New contract: { message, image, appContext, memory, model, history }.
   // Legacy contract kept for compatibility: { prompt, context }.
   const prompt: string = body.message ?? body.prompt ?? '';
-  const image: string = body.image || body.imageData || body.attachment || '';
+  const image = body.image || body.imageData || body.attachment || '';
   const context: any = body.appContext ?? body.context ?? {};
   const memory: string[] = Array.isArray(body.memory) ? body.memory : [];
   const history = Array.isArray(body.history) ? body.history : [];
@@ -406,7 +406,7 @@ app.post('/api/cadence/agent', async (req, res) => {
     { role: 'system', content: systemPrompt },
   ];
   const visionSystem =
-    'You are Cadence Vision, an intelligent visual assistant for ABC Distributors. Describe any uploaded photo, object, or document clearly and accurately first. If the image is a receipt, invoice, UPI screenshot, or ledger, extract the shop name, invoice number, rupee amount, UTR reference, and payment status. Do not invent details; say when something is unreadable.';
+    'Analyze the uploaded image in rich, structured detail using numbered sections (`### 1. Visual Identification`, `### 2. Key Features & Details`, etc.), bold bullet points (`- **Label:** detail`), and a concise `### Summary` at the end. If the image is a receipt, invoice, UPI screenshot, or ledger, extract the shop name, invoice #, ₹ amount, UTR/reference, and payment status; otherwise analyze whatever object, vehicle, or scene is shown in the image thoroughly.';
 
   // Add multi-turn conversation history (compact: just the text exchanges)
   if (Array.isArray(history)) {
@@ -417,22 +417,9 @@ app.post('/api/cadence/agent', async (req, res) => {
     }
   }
 
-  // Current turn with full ledger context (+ optional image for vision analysis)
+  // Current turn with full ledger context for text requests.
   const turnText = `LEDGER CONTEXT:\n${JSON.stringify(context)}\n\nUSER MESSAGE: ${prompt || 'Analyze the attached image.'}`;
-  if (image) {
-    const dataUrl = image.startsWith('data:image/')
-      ? image
-      : image.startsWith('data:')
-        ? image
-        : `data:image/jpeg;base64,${image}`;
-    messages.push({
-      role: 'user',
-      content: [
-        { type: 'text', text: turnText },
-        { type: 'image_url', image_url: { url: dataUrl } },
-      ],
-    });
-  } else {
+  if (!image) {
     messages.push({ role: 'user', content: turnText });
   }
 
@@ -444,7 +431,13 @@ app.post('/api/cadence/agent', async (req, res) => {
       const requestMessages = image
         ? [
             { role: 'system', content: visionSystem },
-            ...messages.filter((message) => message.role !== 'system'),
+            {
+              role: 'user',
+              content: [
+                ...(prompt.trim() ? [{ type: 'text', text: prompt.trim() }] : []),
+                { type: 'image_url', image_url: { url: image } },
+              ],
+            },
           ]
         : messages;
       try {
