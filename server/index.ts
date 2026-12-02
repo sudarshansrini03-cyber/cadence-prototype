@@ -14,6 +14,11 @@ const app = express();
 const port = process.env.PORT || 3001;
 const viteOrigin = process.env.VITE_DEV_ORIGIN || 'http://localhost:5173';
 const groqApiKey = process.env.GROQ_API_KEY || '';
+const supabaseConfigured = Boolean(
+  process.env.SUPABASE_URL ||
+  process.env.VITE_SUPABASE_URL ||
+  'https://defwsmjeohkktkpiogsh.supabase.co',
+);
 const defaultModel = process.env.DEFAULT_MODEL || 'openai/gpt-oss-20b';
 const TODAY = new Date().toISOString().slice(0, 10);
 const MODEL_MAP: Record<string, string> = {
@@ -434,7 +439,14 @@ app.post('/api/cadence/agent', async (req, res) => {
     } else {
       reply = 'General questions need the live Cadence AI connection. I can still help with collection actions using the offline interpreter.';
     }
-    return res.json({ success: true, offline: true, reply, actions: cmds, model: selectedModel });
+    return res.json({
+      success: true,
+      offline: true,
+      reply,
+      actions: cmds,
+      model: selectedModel,
+      supabaseConfigured,
+    });
   }
 
   const startTime = Date.now();
@@ -444,7 +456,7 @@ app.post('/api/cadence/agent', async (req, res) => {
   // Build messages array: system prompt + conversation history + current turn
   const runtimeStatus = `RUNTIME STATUS FLAGS (evaluated for this request):
 - Groq configured: ${Boolean(process.env.GROQ_API_KEY)}
-- Supabase configured: ${Boolean(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL)}`;
+- Supabase configured: ${supabaseConfigured}`;
   const isLedgerQuestion =
     /\b(?:collections?|shops?|invoices?|bills?|reminders?|match(?:ing)?|reconcil(?:e|iation|ing)|payments?|outstanding|overdue|dues?|recovery|ledger|aging|credit|receivables?|business metrics?|who owes|risk|briefing)\b/i.test(prompt);
   const responseInstructions = hasImages ? CADENCE_VISION_PROMPT : CADENCE_ACTION_PROMPT;
@@ -515,6 +527,7 @@ app.post('/api/cadence/agent', async (req, res) => {
             actions: [],
             model: useModel,
             durationMs: Date.now() - startTime,
+            supabaseConfigured,
           });
         }
         parsed = JSON.parse(content || '{}');
@@ -536,6 +549,7 @@ app.post('/api/cadence/agent', async (req, res) => {
         success: true,
         offline: true,
         reply: `Vision error: ${errorMessage} Active Groq model IDs: ${activeModelIds.join(', ') || '(none)'}`,
+        supabaseConfigured,
       });
     }
     if (!parsed) throw lastErr;
@@ -558,6 +572,7 @@ app.post('/api/cadence/agent', async (req, res) => {
       model: useModel,
       switchedModel,
       durationMs: Date.now() - startTime,
+      supabaseConfigured,
     });
   } catch (err: any) {
     console.error('Cadence Agent API Error:', err);

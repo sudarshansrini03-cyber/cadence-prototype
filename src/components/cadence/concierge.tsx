@@ -44,11 +44,13 @@ import {
   LEDGER,
   SHOPS,
   SUGGESTIONS,
+  THREAD_LIMIT,
   type IntelligenceSettings,
   type Language,
   type Memory,
   type Thread,
 } from "@/lib/cadence";
+import { supabase } from "@/lib/supabase";
 import { Emblem } from "./emblem";
 import { askAgent, type AgentAction } from "@/lib/cadence-agent";
 
@@ -79,6 +81,88 @@ type Attachment = {
 };
 type ImageCompression = { maxDimension: number; quality: number };
 const MAX_IMAGE_DATA_URL_LENGTH = 300 * 1024;
+const MAX_SAVED_THREADS = THREAD_LIMIT;
+
+function safeThread(thread: Thread): Thread {
+  return {
+    ...thread,
+    messages: thread.messages.map((message) => {
+      const storedMessage = { ...message };
+      if (!storedMessage.thumbnails?.length && storedMessage.thumbnail) {
+        storedMessage.thumbnails = [storedMessage.thumbnail];
+      }
+      delete storedMessage.image;
+      delete storedMessage.images;
+      delete storedMessage.thumbnail;
+      return storedMessage;
+    }),
+  };
+}
+
+function threadSignature(thread: Thread): string {
+  const { id, title, messages } = safeThread(thread);
+  return JSON.stringify({ id, title, messages });
+}
+
+function timestamp(value: unknown): number {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string") {
+    const parsed = Date.parse(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return 0;
+}
+
+function parseRemoteThread(row: unknown): Thread | null {
+  if (typeof row !== "object" || row === null) return null;
+  const value = row as Record<string, unknown>;
+  const updatedAt = timestamp(value.updated_at);
+  const candidate: unknown = {
+    id: value.id,
+    title: value.title,
+    messages: value.messages,
+    createdAt: updatedAt,
+    updatedAt,
+  };
+  const candidates = [candidate];
+  if (!isThreads(candidates)) return null;
+  return safeThread(candidates[0]);
+}
+
+function parseRemoteMemory(row: unknown): Memory | null {
+  if (typeof row !== "object" || row === null) return null;
+  const value = row as Record<string, unknown>;
+  const candidate: unknown = {
+    id: value.id,
+    content: value.content,
+    updatedAt: timestamp(value.updated_at),
+  };
+  const candidates = [candidate];
+  if (!isMemories(candidates)) return null;
+  return candidates[0];
+}
+
+function mergeThreads(local: Thread[], remote: Thread[]): Thread[] {
+  const merged = new Map<string, Thread>();
+  for (const thread of [...local, ...remote]) {
+    const current = merged.get(thread.id);
+    const threadTime = thread.updatedAt ?? thread.createdAt;
+    const currentTime = current ? current.updatedAt ?? current.createdAt : -1;
+    if (!current || threadTime >= currentTime) merged.set(thread.id, thread);
+  }
+  return [...merged.values()]
+    .sort((a, b) => (b.updatedAt ?? b.createdAt) - (a.updatedAt ?? a.createdAt))
+    .slice(0, MAX_SAVED_THREADS);
+}
+
+function mergeMemories(local: Memory[], remote: Memory[]): Memory[] {
+  const merged = new Map<string, Memory>();
+  for (const memory of [...local, ...remote]) {
+    const current = merged.get(memory.id);
+    if (!current || memory.updatedAt >= current.updatedAt) merged.set(memory.id, memory);
+  }
+  return [...merged.values()];
+}
 
 function imageCompressionForCount(count: number): ImageCompression {
   if (count <= 1) return { maxDimension: 896, quality: 0.78 };
@@ -295,6 +379,7 @@ export function Concierge({
   const [settings, setSettings] = useState<IntelligenceSettings>(DEFAULT_SETTINGS);
   const [hydrated, setHydrated] = useState(false);
   const [storageError, setStorageError] = useState("");
+  const [syncError, setSyncError] = useState("");
   const [uploadError, setUploadError] = useState("");
   const [sidebar, setSidebar] = useState(false);
   const [renamingThreadId, setRenamingThreadId] = useState<string | null>(null);
@@ -316,29 +401,72 @@ export function Concierge({
   const [suggestedActions, setSuggestedActions] = useState<string[]>([]);
   const messagesEnd = useRef<HTMLDivElement>(null);
   const cancelRenameOnBlur = useRef(false);
+  const syncedThreadIds = useRef(new Set<string>());
+  const threadSignatures = useRef(new Map<string, string>());
+  const syncedMemoryIds = useRef(new Set<string>());
+  const memorySignatures = useRef(new Map<string, string>());
+  const syncQueue = useRef(Promise.resolve());
+  const loadError = useRef(false);
   const active = threads.find((thread) => thread.id === activeId);
 
   useEffect(() => {
-    const stored = readStored("cadence-threads", [], isThreads).slice(0, 10);
-    setThreads(stored);
-    setMemories(readStored("cadence-memory", [], isMemories));
+    let cancelled = false;
+    const storedThreads = readStored("cadence-threads", [], isThreads);
+    const storedMemories = readStored("cadence-memory", [], isMemories);
     setSettings(readStored("cadence-settings", DEFAULT_SETTINGS, isSettings));
-    setHydrated(true);
     setHello(greeting(new Date().getHours()));
     const timer = window.setInterval(() => setHello(greeting(new Date().getHours())), 60000);
-    return () => window.clearInterval(timer);
+    async function hydrate() {
+      try {
+        const [threadResult, memoryResult] = await Promise.all([
+          supabase.from("cadence_threads").select("id, title, messages, updated_at")
+            .order("updated_at", { ascending: false }).limit(MAX_SAVED_THREADS),
+          supabase.from("cadence_memories").select("id, content, updated_at")
+            .order("updated_at", { ascending: false }),
+        ]);
+        if (cancelled) return;
+        const remoteThreads = (threadResult.data ?? [])
+          .map(parseRemoteThread).filter((thread): thread is Thread => thread !== null);
+        const remoteMemories = (memoryResult.data ?? [])
+          .map(parseRemoteMemory).filter((memory): memory is Memory => memory !== null);
+        syncedThreadIds.current = new Set(remoteThreads.map((thread) => thread.id));
+        threadSignatures.current = new Map(
+          remoteThreads.map((thread) => [thread.id, threadSignature(thread)]),
+        );
+        syncedMemoryIds.current = new Set(remoteMemories.map((memory) => memory.id));
+        memorySignatures.current = new Map(
+          remoteMemories.map((memory) => [
+            memory.id,
+            JSON.stringify({ id: memory.id, content: memory.content }),
+          ]),
+        );
+        setThreads(mergeThreads(storedThreads, remoteThreads));
+        setMemories(mergeMemories(storedMemories, remoteMemories));
+        const errors = [threadResult.error?.message, memoryResult.error?.message].filter(Boolean);
+        loadError.current = errors.length > 0;
+        setSyncError(errors.length ? `Supabase load failed: ${errors.join("; ")}` : "");
+      } catch (error) {
+        if (!cancelled) {
+          loadError.current = true;
+          setThreads(storedThreads.slice(0, MAX_SAVED_THREADS));
+          setMemories(storedMemories);
+          setSyncError(
+            `Supabase load failed: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      } finally {
+        if (!cancelled) setHydrated(true);
+      }
+    }
+    void hydrate();
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
   }, []);
   useEffect(() => {
     if (!hydrated) return;
-    const storedThreads = threads.map((thread) => ({
-      ...thread,
-      messages: thread.messages.map((message) => {
-        const storedMessage = { ...message };
-        delete storedMessage.image;
-        delete storedMessage.images;
-        return storedMessage;
-      }),
-    }));
+    const storedThreads = threads.map(safeThread);
     let threadsToPersist = storedThreads;
     while (true) {
       try {
@@ -360,6 +488,72 @@ export function Concierge({
     }
   }, [threads, memories, settings, hydrated]);
   useEffect(() => {
+    if (!hydrated) return;
+    const currentThreads = threads.map(safeThread);
+    const currentMemories = memories;
+    const task = syncQueue.current.then(async () => {
+      const errors: string[] = [];
+      try {
+        const currentThreadIds = new Set(currentThreads.map((thread) => thread.id));
+        for (const id of syncedThreadIds.current) {
+          if (currentThreadIds.has(id)) continue;
+          const { error } = await supabase.from("cadence_threads").delete().eq("id", id);
+          if (error) throw new Error(`Could not delete conversation: ${error.message}`);
+          syncedThreadIds.current.delete(id);
+          threadSignatures.current.delete(id);
+        }
+        for (const thread of currentThreads) {
+          const signature = threadSignature(thread);
+          if (threadSignatures.current.get(thread.id) === signature) continue;
+          const { error } = await supabase.from("cadence_threads").upsert({
+            id: thread.id,
+            title: thread.title,
+            messages: thread.messages,
+            updated_at: new Date(thread.updatedAt ?? Date.now()).toISOString(),
+          });
+          if (error) throw new Error(`Could not save conversation: ${error.message}`);
+          syncedThreadIds.current.add(thread.id);
+          threadSignatures.current.set(thread.id, signature);
+        }
+      } catch (error) {
+        errors.push(error instanceof Error ? error.message : String(error));
+      }
+
+      try {
+        const currentMemoryIds = new Set(currentMemories.map((memory) => memory.id));
+        for (const id of syncedMemoryIds.current) {
+          if (currentMemoryIds.has(id)) continue;
+          const { error } = await supabase.from("cadence_memories").delete().eq("id", id);
+          if (error) throw new Error(`Could not delete memory: ${error.message}`);
+          syncedMemoryIds.current.delete(id);
+          memorySignatures.current.delete(id);
+        }
+        for (const memory of currentMemories) {
+          const signature = JSON.stringify({ id: memory.id, content: memory.content });
+          if (memorySignatures.current.get(memory.id) === signature) continue;
+          const { error } = await supabase.from("cadence_memories").upsert({
+            id: memory.id,
+            content: memory.content,
+            updated_at: new Date(memory.updatedAt).toISOString(),
+          });
+          if (error) throw new Error(`Could not save memory: ${error.message}`);
+          syncedMemoryIds.current.add(memory.id);
+          memorySignatures.current.set(memory.id, signature);
+        }
+      } catch (error) {
+        errors.push(error instanceof Error ? error.message : String(error));
+      }
+
+      if (errors.length) throw new Error(errors.join("; "));
+      if (!loadError.current) setSyncError("");
+    });
+    syncQueue.current = task.catch((error: unknown) => {
+      setSyncError(
+        `Supabase sync failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    });
+  }, [threads, memories, hydrated]);
+  useEffect(() => {
     if (open) {
       setInput(initialPrompt);
       setSidebar(false);
@@ -375,6 +569,7 @@ export function Concierge({
       title: "New conversation",
       messages: [],
       createdAt: Date.now(),
+      updatedAt: Date.now(),
     };
     setThreads((old) => addThread(old, thread));
     setActiveId(thread.id);
@@ -391,7 +586,9 @@ export function Concierge({
     const title = renameDraft.trim();
     if (title) {
       setThreads((old) =>
-        old.map((thread) => (thread.id === threadId ? { ...thread, title } : thread)),
+        old.map((thread) =>
+          thread.id === threadId ? { ...thread, title, updatedAt: Date.now() } : thread,
+        ),
       );
     }
     setRenamingThreadId(null);
@@ -563,6 +760,7 @@ export function Concierge({
       title: (content || attachmentNames[0] || "New conversation").slice(0, 38),
       messages: [],
       createdAt: Date.now(),
+      updatedAt: Date.now(),
     };
     const context = settings.autoMemory ? extractMemories(content, memories) : memories;
     if (settings.autoMemory) setMemories(context);
@@ -573,6 +771,7 @@ export function Concierge({
       .find((message) => message.images?.length || message.image);
     const updated: Thread = {
       ...thread,
+      updatedAt: Date.now(),
       title: thread.messages.length
         ? thread.title
         : (content || attachmentNames[0] || "New conversation").slice(0, 38),
@@ -648,6 +847,7 @@ export function Concierge({
         item.id === thread.id
           ? {
               ...item,
+              updatedAt: Date.now(),
               messages: [
                 ...item.messages,
                 { id: crypto.randomUUID(), role: "assistant", content: reply },
@@ -930,6 +1130,11 @@ export function Concierge({
             {storageError && (
               <p className="storage-warning" role="alert">
                 {storageError}
+              </p>
+            )}
+            {syncError && (
+              <p className="storage-warning" role="alert">
+                {syncError}
               </p>
             )}
             {uploadError && (
@@ -1251,7 +1456,7 @@ export function Concierge({
             </Button>
           </form>
           <p className="modal-note">
-            Saved on this browser, subject to its storage capacity.
+            Synced with Supabase and saved on this browser.
           </p>
           <Button variant="royal" onClick={() => setMemoryVaultOpen(false)}>
             Done

@@ -11,7 +11,13 @@ export type Message = {
   thumbnails?: string[];
   hasImage?: boolean;
 };
-export type Thread = { id: string; title: string; messages: Message[]; createdAt: number };
+export type Thread = {
+  id: string;
+  title: string;
+  messages: Message[];
+  createdAt: number;
+  updatedAt?: number;
+};
 export type Memory = { id: string; content: string; updatedAt: number };
 export type IntelligenceSettings = { tone: string; language: Language; autoMemory: boolean };
 export const DEFAULT_SETTINGS: IntelligenceSettings = {
